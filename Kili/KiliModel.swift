@@ -16,16 +16,38 @@ final class KiliModel: ObservableObject {
     @Published private(set) var messages: [ChatMessage] = []
     @Published private(set) var calls: [CallRecord] = []
     @Published private(set) var coins = 0
+    @Published private(set) var passUntil: Date?
     @Published private(set) var seconds = 0
+
+    private var assistantConversations: [String: AssistantConversation] = [:]
+    private var assistantClockQueue: Task<Void, Never>?
+
+    func conversation(topic: String, prompt: String) throws -> AssistantConversation {
+        let account = try identity()
+        if let existing = assistantConversations[topic] { return existing }
+        let chat = try AssistantConversation(directory: AssistantConversation.directory(for: account), topic: topic, prompt: prompt)
+        assistantConversations[topic] = chat
+        return chat
+    }
 
     private var credentials: Credentials?
     private var generation = UUID()
     private var latestRefresh = 0
     private var latestInbox = 0
+    private var nextWalletRead = 0
+    private var appliedWalletRead = 0
     private var pendingActions = Set<String>()
     private var signedImages: [String:(URL,Date)] = [:]
-    private var readyToRestore = true
+    @Published private(set) var resumingAccount = false
     private let notices = NoticePresenter()
+
+    init() {
+        do {
+            if try SessionVault.load() != nil { entry = .returning }
+        } catch {
+            alert(error.localizedDescription)
+        }
+    }
 
     var friends: [Person] {
         guard let me = userID else { return [] }
@@ -45,6 +67,12 @@ final class KiliModel: ObservableObject {
     func notice(_ title: String,_ message: String,onOK: (() -> Void)? = nil) {
         notices.show(title,message:message,action:onOK)
     }
+    func walletNotice(_ title: String, _ message: String, for account: UUID) {
+        let session = generation
+        notices.show(title, message: message, canPresent: { [weak self] in
+            self?.userID == account && self?.generation == session
+        })
+    }
     func perform(_ operation: @escaping @MainActor () async throws -> Void) {
         let prior = generation
         Task {
@@ -60,15 +88,32 @@ final class KiliModel: ObservableObject {
         return false
     }
     func beginSignIn() {
+        entry = .account
+    }
+
+    func continueSavedAccount() {
+        guard entry == .returning, !resumingAccount else { return }
+        resumingAccount = true
         perform {
-            if self.readyToRestore, let saved = try SessionVault.load() {
-                self.readyToRestore = false
-                do { try await self.open(saved); return }
-                catch { self.entry = .account; throw error }
+            defer { self.resumingAccount = false }
+            guard let session = try SessionVault.load() else {
+                self.beginSignIn()
+                return
             }
-            self.entry = .account
+            try await self.open(session)
         }
     }
+
+    func switchAccount() {
+        guard entry == .returning, !resumingAccount else { return }
+        do {
+            try SessionVault.clear()
+            beginSignIn()
+        } catch {
+            alert(error.localizedDescription)
+        }
+    }
+
     private func consent(on service: KiliAPI, user: UUID) async throws {
         let rev = "kili-2f8eb7c243ff15e3"
         try await service.add("consents",["actor":user.wire,"revision":rev],ignoreDuplicates:true)
@@ -103,14 +148,27 @@ final class KiliModel: ObservableObject {
         // Persist the original grant before refresh only when it is still current.
         if session.expires_at > Date().timeIntervalSince1970 + 90 { try SessionVault.save(session) }
         await credentials?.invalidate()
+        assistantConversations.removeAll()
         credentials = auth
         generation = UUID()
         userID = session.user.id
+        #if DEBUG && targetEnvironment(simulator)
+        await SimulatorPurchaseProof.detectStore()
+        guard userID == session.user.id else { return }
+        #endif
         profiles = rows
-        readyToRestore = false
         entry = .main
         if registered { notice("Registration successful", "") }
         do { try await refresh() } catch { alert(error.localizedDescription) }
+        #if DEBUG && targetEnvironment(simulator)
+        if SimulatorPurchaseProof.enabled, userID == session.user.id {
+            do {
+                try SimulatorPurchaseProof.prepareEnrollment(owner: session.user.id)
+                try await KiliPurchases.shared.reconcilePreviousPurchases(self)
+                try await refreshWallet()
+            } catch { walletNotice("Wallet", error.localizedDescription, for: session.user.id) }
+        }
+        #endif
     }
     func signOut() async throws {
         var remoteConfirmed = true
@@ -122,17 +180,23 @@ final class KiliModel: ObservableObject {
         if !remoteConfirmed { alert("You are signed out on this iPhone. The server could not confirm the remote sign-out.") }
     }
     func deleteAccount() async throws {
+        let account = try identity()
         _ = try await client().call("functions/v1/delete-account",method:"POST",json:["confirm":true])
         try await closeAccount()
+        UserDefaults.standard.removeObject(forKey: groqSharingKey(for: account))
+        UserDefaults.standard.removeObject(forKey: "assistant.lastTopic." + account.uuidString)
+        do { try FileManager.default.removeItem(at: AssistantConversation.directory(for: account)) }
+        catch let error as CocoaError where error.code == .fileNoSuchFile { }
+        catch { alert("Your account was deleted, but its chat history could not be removed from this iPhone.") }
     }
     private func closeAccount() async throws {
         await credentials?.invalidate()
         credentials = nil
+        assistantConversations.removeAll()
         generation = UUID()
-        readyToRestore = false
         userID = nil
         profiles = []; videos = []; comments = []; follows = []; likes = []; bookmarks = []
-        blocks = []; requests = []; messages = []; calls = []; coins = 0; seconds = 0
+        blocks = []; requests = []; messages = []; calls = []; coins = 0; seconds = 0; passUntil = nil
         signedImages = [:]; pendingActions.removeAll()
         entry = .welcome
         do { try SessionVault.clear() }
@@ -145,6 +209,8 @@ final class KiliModel: ObservableObject {
         let ticket = latestRefresh
         latestInbox += 1
         let inboxTicket = latestInbox
+        nextWalletRead += 1
+        let walletTicket = nextWalletRead
         let api = try client()
         async let people: [Person] = api.rows("profiles",["order":"id.asc"])
         async let clips: [Clip] = api.rows("videos",["order":"created_at.desc,id.asc"])
@@ -177,8 +243,28 @@ final class KiliModel: ObservableObject {
             requests = invitations
             messages = inbox
         }
-        coins = balance.first?.coins ?? 0
-        seconds = balance.first?.seconds ?? 0
+        if let wallet = balance.first { applyWallet(wallet, read: walletTicket) }
+    }
+
+    func refreshWallet() async throws {
+        let account = try identity()
+        let session = generation
+        nextWalletRead += 1
+        let ticket = nextWalletRead
+        let rows: [WalletRecord] = try await client().rows("wallets", ["actor": "eq." + account.wire])
+        guard session == generation else { throw CancellationError() }
+        guard rows.count == 1, let wallet = rows.first else {
+            throw KiliFailure("Your wallet could not be loaded. Pull down to try again.")
+        }
+        applyWallet(wallet, read: ticket)
+    }
+
+    private func applyWallet(_ wallet: WalletRecord, read: Int) {
+        guard read > appliedWalletRead else { return }
+        appliedWalletRead = read
+        coins = wallet.coins
+        passUntil = wallet.ai_pass_until
+        seconds = wallet.seconds + max(0, Int(ceil(wallet.ai_pass_until?.timeIntervalSinceNow ?? 0)))
     }
 
     func refreshInbox() async throws {
@@ -352,22 +438,43 @@ final class KiliModel: ObservableObject {
         _ = try identity()
         return try await client().call("functions/v1/wallet",method:"POST",json:body)
     }
+    private func groqSharingKey(for account: UUID) -> String {
+        "assistant.groqSharing.v1." + account.uuidString
+    }
+
+    var hasEnabledGroqChat: Bool {
+        guard let userID else { return false }
+        return UserDefaults.standard.bool(forKey: groqSharingKey(for: userID))
+    }
+
+    func enableGroqChatForSending() {
+        guard let userID else { return }
+        UserDefaults.standard.set(true, forKey: groqSharingKey(for: userID))
+    }
+
     func assistant(text:String,requestID:UUID,sessionID:UUID) async throws -> AssistantReply {
         let owner = generation
-        let data = try await client().call("functions/v1/assistant",method:"POST",json:["text":text,"sessionID":sessionID.wire,"requestID":requestID.wire])
+        let data = try await client().call("functions/v1/assistant",method:"POST",json:["consent":"assistant-groq-1","text":text,"sessionID":sessionID.wire,"requestID":requestID.wire], timeout: 65)
         let answer = try KiliAPI.decode(AssistantReply.self,data)
         guard owner == generation else { throw CancellationError() }
-        seconds = answer.seconds
         return answer
     }
     func assistantClock(action:String,sessionID:UUID) async throws -> Int {
         struct Clock:Decodable { let seconds:Int }
         let owner = generation
-        let data = try await client().call("functions/v1/assistant",method:"POST",json:["action":action,"sessionID":sessionID.wire])
-        let value = try KiliAPI.decode(Clock.self,data).seconds
-        guard owner == generation else { throw CancellationError() }
-        seconds = value
-        return value
+        let api = try client()
+        let previous = assistantClockQueue
+        let operation = Task {
+            await previous?.value
+            guard owner == generation else { throw CancellationError() }
+            let data = try await api.call("functions/v1/assistant", method: "POST", json: ["action": action, "sessionID": sessionID.wire, "consent": "assistant-groq-1"])
+            let value = try KiliAPI.decode(Clock.self, data).seconds
+            guard owner == generation else { throw CancellationError() }
+            seconds = value
+            return value
+        }
+        assistantClockQueue = Task { _ = await operation.result }
+        return try await operation.value
     }
     func refreshCalls() async throws {
         guard userID != nil else { calls = []; return }

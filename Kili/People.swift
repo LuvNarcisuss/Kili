@@ -37,8 +37,10 @@ private struct SocialEmpty: View {
 }
 
 private struct BrandTitle: View {
+    var style: Font.TextStyle = .largeTitle
+
     var body: some View {
-        Text("Kili").font(.system(.largeTitle, design: .rounded).weight(.heavy).italic())
+        Text("Kili").font(.system(style, design: .rounded).weight(.heavy).italic())
             .foregroundStyle(LinearGradient(colors: [.blue, pink], startPoint: .leading, endPoint: .trailing))
     }
 }
@@ -111,17 +113,36 @@ struct PersonView: View {
                         ZStack(alignment: .bottomLeading) {
                             GeometryReader { box in
                                 ZStack {
-                                    LinearGradient(colors: [.cyan.opacity(0.32), pink.opacity(0.26), .white], startPoint: .topLeading, endPoint: .bottomTrailing)
+                                    EllipticalGradient(colors: [.cyan.opacity(0.22), .clear],
+                                                       center: .leading, endRadiusFraction: 0.85)
+                                    EllipticalGradient(colors: [pink.opacity(0.20), .clear],
+                                                       center: .trailing, endRadiusFraction: 0.75)
                                     if let heroURL {
                                         AsyncImage(url: heroURL) { image in image.resizable().scaledToFill() }
                                             placeholder: { Color.clear }
                                     } else if person.editorial {
                                         Image("BrandMark").resizable().scaledToFill().opacity(0.72)
-                                    } else {
-                                        Image("ProfileOn").resizable().scaledToFit().frame(height: 128).opacity(0.32)
                                     }
-                                    LinearGradient(colors: [.clear, .white.opacity(0.02), .white.opacity(0.96)], startPoint: .top, endPoint: .bottom)
-                                }.frame(width: box.size.width, height: box.size.height).clipped()
+                                }
+                                .frame(width: box.size.width, height: box.size.height).clipped()
+                                .mask {
+                                    LinearGradient(stops: [
+                                        .init(color: .clear, location: 0), .init(color: .black, location: 0.18),
+                                        .init(color: .black, location: 0.55), .init(color: .clear, location: 0.94)
+                                    ], startPoint: .top, endPoint: .bottom)
+                                }
+                                .overlay {
+                                    if heroURL == nil && !person.editorial {
+                                        Image("ProfileOn").resizable().scaledToFit().frame(width: 62, height: 62)
+                                            .frame(width: 94, height: 94)
+                                            .background(.white.opacity(0.62), in: Circle())
+                                            .overlay { Circle().strokeBorder(.white.opacity(0.85), lineWidth: 1) }
+                                            .shadow(color: orchid.opacity(0.10), radius: 14, y: 5)
+                                            .offset(y: -18)
+                                    }
+                                }
+                                .accessibilityHidden(true)
+                                .allowsHitTesting(false)
                             }
                             HStack(alignment: .bottom, spacing: 12) {
                                 if !own { PersonAvatar(person: person, size: 71) }
@@ -147,17 +168,25 @@ struct PersonView: View {
                                     } label: { SocialPill(text: following ? "Following" : "+ Follow", active: following) }
                                 }
                             }.padding(.horizontal, 17).padding(.bottom, 10)
-                        }.frame(height: own ? 295 : 250)
+                        }.frame(height: own ? 246 : 234)
                         VStack(alignment: .leading, spacing: 16) {
                             if !person.bio.isEmpty { Text(person.bio).font(.subheadline).foregroundStyle(.secondary) }
                             if own {
-                                HStack {
-                                    NavigationLink { PersonalCollection(saved: true) } label: { shortcut("SavedArt", "Saved") }
-                                    Spacer()
-                                    NavigationLink { PersonalCollection(saved: false) } label: { shortcut("PostsArt", "My Posts") }
-                                    Spacer()
-                                    NavigationLink { SettingsView() } label: { shortcut("SettingsArt", "Settings") }
-                                }.padding(13).background(.white, in: RoundedRectangle(cornerRadius: 16))
+                                VStack(alignment: .leading, spacing: 15) {
+                                    Image("ProfileShortcutHeading")
+                                        .resizable().frame(width: 90, height: 9)
+                                        .accessibilityLabel("Historical Posts").accessibilityAddTraits(.isHeader)
+                                    HStack(spacing: 0) {
+                                        NavigationLink { PersonalCollection(saved: true) } label: { shortcut("SavedArt", "My Timeline") }
+                                        Spacer(minLength: 0)
+                                        NavigationLink { PersonalCollection(saved: false) } label: { shortcut("PostsArt", "My Moments") }
+                                        Spacer(minLength: 0)
+                                        NavigationLink { SettingsView() } label: { shortcut("SettingsArt", "Settings") }
+                                    }.buttonStyle(.plain)
+                                }
+                                .padding(.horizontal, 16).padding(.top, 15).padding(.bottom, 13)
+                                .background(.white, in: RoundedRectangle(cornerRadius: 12))
+                                .padding(.horizontal, 3)
                                 NavigationLink { WalletView() } label: {
                                     HStack {
                                         AssetIcon("WalletStack", size: 61)
@@ -169,7 +198,7 @@ struct PersonView: View {
                                         Text("View wallet  ›").font(.caption.weight(.semibold))
                                     }.padding(.horizontal, 12).padding(.vertical, 3).foregroundStyle(.white)
                                         .background(LinearGradient(colors: [.orange, pink, .purple], startPoint: .leading, endPoint: .trailing), in: Capsule())
-                                }
+                                }.accessibilityIdentifier("profile.wallet")
                             } else if mutual {
                                 NavigationLink { ChatView(peer: id) } label: { SocialPill(text: "Message") }
                             }
@@ -180,7 +209,7 @@ struct PersonView: View {
                     }.padding(.bottom, 24)
                 }.refreshable { do { try await model.refresh() } catch { model.alert(error.localizedDescription) } }
                 .toolbar {
-                    if own { ToolbarItem(placement: .topBarLeading) { BrandTitle() } }
+                    if own { ToolbarItem(placement: .principal) { BrandTitle(style: .title2) } }
                     else {
                         ToolbarItem(placement: .topBarTrailing) {
                             Menu {
@@ -203,6 +232,7 @@ struct PersonView: View {
             }
         }
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
         .task(id: person?.avatar) {
             heroURL = nil
             guard let path = person?.avatar else { return }
@@ -226,10 +256,9 @@ struct PersonView: View {
     }
 
     private func shortcut(_ asset: String, _ label: String) -> some View {
-        VStack(spacing: 3) {
-            AssetIcon(asset, size: 45)
-            Text(label).font(.caption2.bold())
-        }.padding(5).frame(minWidth: 71)
+        Image(asset).renderingMode(.original).resizable()
+            .frame(width: 70, height: 66.33)
+            .accessibilityLabel(label)
     }
 }
 

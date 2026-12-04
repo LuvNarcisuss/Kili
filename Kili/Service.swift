@@ -117,13 +117,13 @@ struct KiliAPI {
     }
     func call(_ path: String, method: String = "GET", query: [String:String] = [:],
               json: [String:Any]? = nil, data: Data? = nil, file: URL? = nil,
-              contentType: String = "application/json", headers: [String:String] = [:]) async throws -> Data {
+              contentType: String = "application/json", headers: [String:String] = [:], timeout: TimeInterval = 35) async throws -> Data {
         var components = URLComponents(url: config.origin.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
         if !query.isEmpty { components.queryItems = query.sorted { $0.key < $1.key }.map { URLQueryItem(name:$0.key,value:$0.value) } }
         guard let url = components.url else { throw KiliFailure("This item could not be opened.") }
         var request = URLRequest(url: url)
         request.httpMethod = method
-        request.timeoutInterval = file == nil ? 35 : 150
+        request.timeoutInterval = file == nil ? timeout : 150
         request.setValue(config.key, forHTTPHeaderField:"apikey")
         if let credentials {
             let token = try await credentials.token(config)

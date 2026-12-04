@@ -8,7 +8,7 @@ struct KiliApp: App {
         WindowGroup {
             Group {
                 switch model.entry {
-                case .welcome: WelcomeView()
+                case .welcome, .returning: WelcomeView(returning: model.entry == .returning)
                 case .account: NavigationStack { AccountView() }
                 case .main: KiliTabs().id(model.userID)
                 }

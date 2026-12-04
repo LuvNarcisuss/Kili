@@ -56,10 +56,11 @@ sources = {
 }
 for name, number in sources.items():
     export(name, number)
-for name, number in [("SavedArt",71),("PostsArt",72),("SettingsArt",73)]:
-    export(name, number, (13,5,57,45))
+export("ProfileShortcutHeading", 70)
+for name, number in [("SavedArt", 71), ("PostsArt", 72), ("SettingsArt", 73)]:
+    export(name, number)
 export("WelcomeCollage",207,(42,260,354,584))
-export("HelperHeader",128,(0,38,390,252))
+export("HelperHeader",128)
 for name,box in [("Mood",(74,355,126,403)),("Sleep",(260,354,319,405)),
                  ("Advice",(75,500,124,554)),("Inspire",(260,500,316,554))]:
     export(name,138,box)

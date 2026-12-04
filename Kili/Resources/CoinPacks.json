@@ -1,44 +1,44 @@
 [
   {
     "slot": 1,
-    "price": null,
-    "coins": null,
-    "productID": null
+    "price": 0.99,
+    "coins": 400,
+    "productID": "twxyjaczqclwasgw"
   },
   {
     "slot": 2,
-    "price": null,
-    "coins": null,
-    "productID": null
+    "price": 1.99,
+    "coins": 800,
+    "productID": "gcoqeqnjzmaokmac"
   },
   {
     "slot": 3,
-    "price": null,
-    "coins": null,
-    "productID": null
+    "price": 4.99,
+    "coins": 2450,
+    "productID": "nujrbxuccuscwpzb"
   },
   {
     "slot": 4,
-    "price": null,
-    "coins": null,
-    "productID": null
+    "price": 9.99,
+    "coins": 5150,
+    "productID": "bjfriximrjnhojqw"
   },
   {
     "slot": 5,
-    "price": null,
-    "coins": null,
-    "productID": null
+    "price": 19.99,
+    "coins": 10800,
+    "productID": "zutlayygaaaaifqw"
   },
   {
     "slot": 6,
-    "price": null,
-    "coins": null,
-    "productID": null
+    "price": 49.99,
+    "coins": 29400,
+    "productID": "goeybpuxznlpucfm"
   },
   {
     "slot": 7,
-    "price": null,
-    "coins": null,
-    "productID": null
+    "price": 99.99,
+    "coins": 63700,
+    "productID": "umhmrsmoicjdsypq"
   }
 ]

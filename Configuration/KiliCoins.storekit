@@ -1,0 +1,120 @@
+{
+  "identifier": "22E36421-514F-5671-ADE8-BF246D288FB9",
+  "nonRenewingSubscriptions": [],
+  "products": [
+    {
+      "displayPrice": "0.99",
+      "familyShareable": false,
+      "internalID": "2E51C12E-9CCA-5512-86E9-EE5AAA844C10",
+      "localizations": [
+        {
+          "description": "Add 400 coins to your Kili wallet.",
+          "displayName": "400 Coins",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "twxyjaczqclwasgw",
+      "referenceName": "400 Coins",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "1.99",
+      "familyShareable": false,
+      "internalID": "BEA44918-EF8F-56D1-AF7B-33A7285FD4C3",
+      "localizations": [
+        {
+          "description": "Add 800 coins to your Kili wallet.",
+          "displayName": "800 Coins",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "gcoqeqnjzmaokmac",
+      "referenceName": "800 Coins",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "4.99",
+      "familyShareable": false,
+      "internalID": "478BC724-33FF-5528-A80A-4D7A0541C614",
+      "localizations": [
+        {
+          "description": "Add 2,450 coins to your Kili wallet.",
+          "displayName": "2,450 Coins",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "nujrbxuccuscwpzb",
+      "referenceName": "2,450 Coins",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "9.99",
+      "familyShareable": false,
+      "internalID": "C9D4C1FB-21CC-5E03-B8FC-A05B3D4CAB1A",
+      "localizations": [
+        {
+          "description": "Add 5,150 coins to your Kili wallet.",
+          "displayName": "5,150 Coins",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "bjfriximrjnhojqw",
+      "referenceName": "5,150 Coins",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "19.99",
+      "familyShareable": false,
+      "internalID": "34F85B4B-C7E0-519D-8688-9280C14FC3FB",
+      "localizations": [
+        {
+          "description": "Add 10,800 coins to your Kili wallet.",
+          "displayName": "10,800 Coins",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "zutlayygaaaaifqw",
+      "referenceName": "10,800 Coins",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "49.99",
+      "familyShareable": false,
+      "internalID": "0FF6FC38-B650-52CD-AF4A-0B2EB7BB873E",
+      "localizations": [
+        {
+          "description": "Add 29,400 coins to your Kili wallet.",
+          "displayName": "29,400 Coins",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "goeybpuxznlpucfm",
+      "referenceName": "29,400 Coins",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "99.99",
+      "familyShareable": false,
+      "internalID": "14AC3DDF-9A9B-5AA8-9677-60B7C0BF2CE9",
+      "localizations": [
+        {
+          "description": "Add 63,700 coins to your Kili wallet.",
+          "displayName": "63,700 Coins",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "umhmrsmoicjdsypq",
+      "referenceName": "63,700 Coins",
+      "type": "Consumable"
+    }
+  ],
+  "settings": {
+    "_locale": "en_US",
+    "_storefront": "USA"
+  },
+  "subscriptionGroups": [],
+  "version": {
+    "major": 3,
+    "minor": 0
+  }
+}

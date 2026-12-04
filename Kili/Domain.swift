@@ -39,9 +39,13 @@ struct CallRecord: Decodable, Identifiable, Hashable {
     let answer: String?; let ended: Bool; let created_at: Date
 }
 struct AssistantReply: Decodable { let text: String; let seconds: Int }
-struct WalletRecord: Decodable { let coins: Int; let seconds: Int }
+struct WalletRecord: Decodable {
+    let coins: Int
+    let seconds: Int
+    let ai_pass_until: Date?
+}
 struct ReportRecord: Decodable { let kind: String; let subject: UUID }
-enum EntryStage { case welcome, account, main }
+enum EntryStage { case welcome, returning, account, main }
 
 extension UUID {
     var wire: String { uuidString.lowercased() }

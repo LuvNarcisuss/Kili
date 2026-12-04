@@ -9,13 +9,11 @@ private let roseBlue = LinearGradient(colors: [.cyan, violet, .pink], startPoint
 struct DiscoverView: View {
     @EnvironmentObject private var model: KiliModel
     @State private var topic = "For You"
-    @State private var selected: UUID?
     @State private var searching = false
     @State private var composing = false
     @State private var refreshing = false
 
     private var eligible: [Clip] { model.videos.filter { topic == "For You" || $0.category == topic } }
-    private var current: Clip? { eligible.first { $0.id == selected } ?? eligible.first }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
@@ -34,7 +32,6 @@ struct DiscoverView: View {
                     ForEach(feedTopics, id: \.self) { item in
                         Button(item) {
                             topic = item
-                            selected = eligible.first?.id
                         }
                         .font(.subheadline.weight(.medium)).foregroundStyle(topic == item ? .white : .secondary)
                         .padding(.horizontal, 16).padding(.vertical, 8)
@@ -44,20 +41,10 @@ struct DiscoverView: View {
                     }
                 }.padding(.horizontal, 19)
             }.scrollIndicators(.hidden)
-            if let clip = current {
-                FilmCard(clip: clip, obscured: searching || composing)
-                    .id(clip.id)
+            if !eligible.isEmpty {
+                FilmPager(clips: eligible, obscured: searching || composing, refresh: reload)
+                    .id(topic)
                     .padding(.horizontal, 18).padding(.bottom, 9)
-                    .simultaneousGesture(DragGesture(minimumDistance: 22).onEnded { drag in
-                        let dy = drag.translation.height
-                        guard abs(dy) > 1.6 * abs(drag.translation.width) else { return }
-                        if dy < -45 { move(1) }
-                        else if dy > 120 { reload() }
-                        else if dy > 45 { move(-1) }
-                    })
-                    .accessibilityAction(named: "Next video") { move(1) }
-                    .accessibilityAction(named: "Previous video") { move(-1) }
-                    .accessibilityAction(named: "Refresh videos") { reload() }
             } else {
                 ScrollView {
                     Text("No videos in this channel yet.").foregroundStyle(.secondary)
@@ -73,10 +60,6 @@ struct DiscoverView: View {
         .toolbar(.hidden, for: .navigationBar)
     }
 
-    private func move(_ delta: Int) {
-        guard !eligible.isEmpty, let id = current?.id, let index = eligible.firstIndex(where: { $0.id == id }) else { return }
-        selected = eligible[(index + delta + eligible.count) % eligible.count].id
-    }
     private func reload() { Task { await refresh() } }
     private func refresh() async {
         guard !refreshing else { return }
@@ -84,8 +67,123 @@ struct DiscoverView: View {
         defer { refreshing = false }
         do {
             try await model.refresh()
-            move(1)
         } catch { if !Task.isCancelled { model.alert(error.localizedDescription) } }
+    }
+}
+
+private struct FilmPager: View {
+    let clips: [Clip]
+    let obscured: Bool
+    let refresh: () -> Void
+
+    @State private var selection: UUID?
+    @State private var offset: CGFloat = 0
+    @State private var transition: UUID?
+    @State private var pairSide: CGFloat = 1
+    @State private var vertical: Bool?
+    @GestureState private var dragging = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var index: Int { clips.firstIndex { $0.id == selection } ?? 0 }
+
+    private func neighbor(_ step: Int) -> Int {
+        (index + step + clips.count) % clips.count
+    }
+
+    private var window: [Clip] {
+        guard clips.count > 2 else { return clips }
+        return [clips[neighbor(-1)], clips[index], clips[neighbor(1)]]
+    }
+
+    private func position(of id: UUID) -> CGFloat {
+        if id == clips[index].id { return 0 }
+        if clips.count == 2 { return pairSide }
+        return id == clips[neighbor(-1)].id ? -1 : 1
+    }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let height = max(geometry.size.height, 1)
+            ZStack {
+                ForEach(window) { clip in
+                    let position = position(of: clip.id)
+                    FilmCard(clip: clip, obscured: obscured, active: position == 0)
+                        .frame(width: geometry.size.width, height: height)
+                        .allowsHitTesting(position == 0 && transition == nil)
+                        .accessibilityHidden(position != 0)
+                        .offset(y: position * height + offset)
+                }
+            }
+            .frame(width: geometry.size.width, height: height)
+            .clipped()
+            .contentShape(Rectangle())
+            .simultaneousGesture(pan(height: height))
+            .onChange(of: dragging) { _, value in
+                if !value {
+                    vertical = nil
+                    if offset != 0 && transition == nil { settle(0, height: height) }
+                }
+            }
+            .accessibilityAction(named: "Next video") { settle(1, height: height) }
+            .accessibilityAction(named: "Previous video") { settle(-1, height: height) }
+            .accessibilityAction(named: "Refresh videos") { refresh() }
+        }
+        .onAppear { if selection == nil { selection = clips.first?.id } }
+        .onChange(of: clips.map(\.id)) { _, ids in
+            resetDrag()
+            if !ids.contains(where: { $0 == selection }) { selection = ids.first }
+        }
+        .onDisappear { resetDrag() }
+    }
+
+    private func pan(height: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 12, coordinateSpace: .global)
+            .updating($dragging) { _, state, _ in state = true }
+            .onChanged { value in
+                guard transition == nil else { return }
+                let dy = value.translation.height
+                if vertical == nil { vertical = abs(dy) > abs(value.translation.width) }
+                guard vertical == true else { return }
+                if clips.count == 2 { pairSide = dy > 0 ? -1 : 1 }
+                offset = clips.count == 1 ? max(0, min(dy * 0.22, 44)) : max(-height, min(height, dy))
+            }
+            .onEnded { value in
+                guard transition == nil, vertical == true else { return }
+                let dy = value.translation.height
+                let projected = value.predictedEndTranslation.height
+                let passedDistance = abs(dy) >= height * 0.25
+                let flicked = abs(dy) > 22 && dy * projected > 0 && abs(projected) > height * 0.45
+                let step = passedDistance || flicked ? (dy < 0 ? 1 : -1) : 0
+                let refreshFromTop = index == 0 && dy > 120 && (step != 0 || clips.count == 1)
+                settle(step, height: height, refreshAfter: refreshFromTop)
+            }
+    }
+
+    private func settle(_ step: Int, height: CGFloat, refreshAfter: Bool = false) {
+        guard transition == nil, !clips.isEmpty else { return }
+        let direction = clips.count > 1 ? step : 0
+        let target = clips[neighbor(direction)].id
+        let ticket = UUID()
+        if clips.count == 2 && direction != 0 { pairSide = CGFloat(direction) }
+        transition = ticket
+        withAnimation(.easeOut(duration: reduceMotion ? 0.10 : 0.23), completionCriteria: .removed) {
+            offset = -CGFloat(direction) * height
+        } completion: {
+            guard transition == ticket else { return }
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                selection = target
+                resetDrag()
+            }
+            if refreshAfter { refresh() }
+        }
+    }
+
+    private func resetDrag() {
+        transition = nil
+        offset = 0
+        vertical = nil
     }
 }
 
@@ -162,6 +260,8 @@ struct ClipDetail: View {
 private struct ClipCover: View {
     @EnvironmentObject private var model: KiliModel
     let clip: Clip
+    var reportErrors = true
+    @State private var coverError: String?
     @State private var picture: UIImage?
     var body: some View {
         GeometryReader { proxy in
@@ -172,6 +272,7 @@ private struct ClipCover: View {
             }.frame(width: proxy.size.width, height: proxy.size.height).clipped()
         }
         .task(id: clip.id) {
+            coverError = nil
             picture = nil
             if let key = clip.bundle {
                 picture = UIImage(named: key + ".jpg")
@@ -188,7 +289,10 @@ private struct ClipCover: View {
                 try Task.checkCancellation()
                 picture = image
             }
-            catch { if !Task.isCancelled { model.alert(error.localizedDescription) } }
+            catch { if !Task.isCancelled { coverError = error.localizedDescription } }
+        }
+        .onChange(of: reportErrors ? coverError : nil) { _, message in
+            if let message { model.alert(message); coverError = nil }
         }
     }
 }
@@ -204,6 +308,8 @@ private struct FilmCard: View {
     @StateObject private var playback = ShortFilmPlayback()
     let clip: Clip
     let obscured: Bool
+    var active = true
+    @State private var playbackError: String?
     @State private var sheet: FilmSheet?
     @State private var actions = false
     @State private var blocking = false
@@ -224,51 +330,57 @@ private struct FilmCard: View {
     private var saved: Bool { model.bookmarks.contains { $0.video == clip.id && $0.actor == model.userID } }
     private var following: Bool { model.follows.contains { $0.actor == model.userID && $0.person == clip.author } }
     private var discussion: [Remark] { model.comments.filter { $0.video == clip.id } }
-    private var canPlay: Bool { scenePhase == .active && !obscured && sheet == nil && !actions && !blocking && !typing && reference == nil }
+    private var canPlay: Bool { active && scenePhase == .active && !obscured && sheet == nil && !actions && !blocking && !typing && reference == nil }
 
     var body: some View {
         GeometryReader { proxy in
             ZStack {
                 Color.black
-                ClipCover(clip: clip)
+                ClipCover(clip: clip, reportErrors: active)
                 if playback.ready { ShortFilmSurface(player: playback.player).allowsHitTesting(false) }
                 LinearGradient(stops: [.init(color: .clear, location: 0.36), .init(color: .black.opacity(0.12), location: 0.57), .init(color: .black.opacity(0.8), location: 1)], startPoint: .top, endPoint: .bottom)
                     .allowsHitTesting(false)
-                Button {
-                    if failed { revision += 1 } else { playback.toggle() }
-                } label: {
-                    Color.clear.contentShape(Rectangle())
-                        .overlay {
-                            if !playback.playing && !typing { AssetIcon("Play", size: 43) }
-                        }
-                }.buttonStyle(.plain).accessibilityLabel(failed ? "Retry playback" : playback.playing ? "Pause video" : "Play video")
-                VStack {
-                    Spacer(minLength: 0)
-                    if proxy.size.height > 300 || !typing { metadata }
-                    transport
-                    quickComposer
-                }.padding(12)
-                VStack(alignment: .trailing) {
-                    Spacer(minLength: 0)
-                    rail
-                    Spacer(minLength: 0)
-                }.padding(.trailing, 9).padding(.bottom, proxy.size.height * 0.18)
-                    .frame(maxWidth: .infinity, alignment: .trailing).allowsHitTesting(!typing)
+                if active {
+                    Button {
+                        if failed { revision += 1 } else { playback.toggle() }
+                    } label: {
+                        Color.clear.contentShape(Rectangle())
+                            .overlay {
+                                if !playback.playing && !typing { AssetIcon("Play", size: 43) }
+                            }
+                    }.buttonStyle(.plain).accessibilityLabel(failed ? "Retry playback" : playback.playing ? "Pause video" : "Play video")
+                    VStack {
+                        Spacer(minLength: 0)
+                        if proxy.size.height > 300 || !typing { metadata }
+                        transport
+                        quickComposer
+                    }.padding(12)
+                    VStack(alignment: .trailing) {
+                        Spacer(minLength: 0)
+                        rail
+                        Spacer(minLength: 0)
+                    }.padding(.trailing, 9).padding(.bottom, proxy.size.height * 0.18)
+                        .frame(maxWidth: .infinity, alignment: .trailing).allowsHitTesting(!typing)
+                }
             }
             .clipShape(RoundedRectangle(cornerRadius: 20))
         }
         .task(id: "\(clip.id)-\(revision)") {
             failed = false
+            playbackError = nil
             do {
                 let url = try await model.mediaURL(clip)
                 try Task.checkCancellation()
                 playback.muted = prefersMuted
                 playback.load(url, autoplay: resumeOnReturn, startingAt: returnPosition) { message in
                     failed = true
-                    model.alert(message)
+                    playbackError = message
                 }
                 playback.setVisible(canPlay)
-            } catch { if !Task.isCancelled { failed = true; model.alert(error.localizedDescription) } }
+            } catch { if !Task.isCancelled { failed = true; playbackError = error.localizedDescription } }
+        }
+        .onChange(of: active ? playbackError : nil) { _, message in
+            if let message { model.alert(message); playbackError = nil }
         }
         .onChange(of: canPlay) { _, allowed in playback.setVisible(allowed) }
         .onChange(of: prefersMuted) { _, muted in playback.muted = muted }
@@ -411,7 +523,7 @@ private func railAction(_ art: String, label: String, count: Int?, action: @esca
         VStack(spacing: 1) {
             AssetIcon(art, size: 36)
             if let count { Text(count.formatted(.number.notation(.compactName))).font(.caption2.monospacedDigit()) }
-        }.frame(minWidth: 44, minHeight: 44)
+        }.frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
     }.buttonStyle(.plain).accessibilityLabel(count.map { "\(label), \($0)" } ?? label)
 }
 

@@ -113,15 +113,35 @@ struct ShortFilmSurface: UIViewRepresentable {
     final class Canvas: UIView {
         override class var layerClass: AnyClass { AVPlayerLayer.self }
         var videoLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+        private var displayObserver: NSKeyValueObservation?
+
+        func attach(_ player: AVPlayer?) {
+            guard videoLayer.player !== player else { return }
+            displayObserver?.invalidate()
+            isOpaque = false
+            backgroundColor = .clear
+            layer.opacity = 0
+            videoLayer.player = player
+            guard player != nil else { return }
+            displayObserver = videoLayer.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self] _, _ in
+                Task { @MainActor in
+                    guard let self else { return }
+                    CATransaction.begin()
+                    CATransaction.setDisableActions(true)
+                    self.layer.opacity = self.videoLayer.isReadyForDisplay ? 1 : 0
+                    CATransaction.commit()
+                }
+            }
+        }
     }
     func makeUIView(context: Context) -> Canvas {
         let view = Canvas()
         view.videoLayer.videoGravity = .resizeAspectFill
-        view.videoLayer.player = player
+        view.attach(player)
         return view
     }
-    func updateUIView(_ view: Canvas, context: Context) { view.videoLayer.player = player }
-    static func dismantleUIView(_ view: Canvas, coordinator: ()) { view.videoLayer.player = nil }
+    func updateUIView(_ view: Canvas, context: Context) { view.attach(player) }
+    static func dismantleUIView(_ view: Canvas, coordinator: ()) { view.attach(nil) }
 }
 
 struct PickedShortFilm: Transferable {

@@ -1,0 +1,275 @@
+[
+  {
+    "slug": "cafe-pages",
+    "name": "Kili Café Pages",
+    "bio": "Kili editorial. Coffee, notebooks and corners worth lingering in.",
+    "category": "Lifestyle",
+    "caption": "A red beret, an espresso and a notebook. One page before the next appointment. Film by Antoni Shkraba / Pexels.",
+    "credit": "Antoni Shkraba",
+    "source": "https://www.pexels.com/video/woman-drinking-coffee-and-happily-writing-on-her-notebook-4460789/",
+    "license": "https://www.pexels.com/license/",
+    "sourceFile": "https://videos.pexels.com/video-files/4460789/4460789-hd_1080_1830_25fps.mp4",
+    "sourceSHA256": "6045c33a673d063b91956cb05882719c750408789ef99db21788ff935fc5b52b",
+    "clipStart": 4,
+    "duration": 12,
+    "portraitTime": 2.3,
+    "portraitCrop": [
+      265,
+      431,
+      766,
+      766
+    ],
+    "posterTime": 6.8,
+    "videoID": "a1e45707-b791-545d-9a6f-80eda3596c38",
+    "hashes": {
+      "portrait.jpg": "3a45b87d2533298e6f7bfe57463b9fe77f1945f9f4a830f51b6f5e74c20a7462",
+      "poster.jpg": "b1aa337e12d91049a26f6bdcccab4f442771e1eb1f00983487eadb9287a812d2",
+      "clip.mp4": "b1703f605bb14de8012c13292c821dcbb900df6fed4f324a175d14c88fc9f237"
+    },
+    "accountID": "e0b3cf75-e92d-4dc0-a1f3-fc248c9dcbfe",
+    "objects": {
+      "clip.mp4": "e0b3cf75-e92d-4dc0-a1f3-fc248c9dcbfe/a1e45707-b791-545d-9a6f-80eda3596c38.mp4",
+      "poster.jpg": "e0b3cf75-e92d-4dc0-a1f3-fc248c9dcbfe/a1e45707-b791-545d-9a6f-80eda3596c38.jpg",
+      "portrait.jpg": "e0b3cf75-e92d-4dc0-a1f3-fc248c9dcbfe/portrait-a1e45707-b791-545d-9a6f-80eda3596c38.jpg"
+    },
+    "follows": [
+      "color-study",
+      "slow-mornings",
+      "floral-notes"
+    ],
+    "likesPostsBy": [
+      "color-study",
+      "slow-mornings",
+      "floral-notes"
+    ],
+    "discussion": [
+      {
+        "author": "color-study",
+        "body": "The green cup and red beret are a great color pair. Was the notebook there the whole time?"
+      },
+      {
+        "author": "cafe-pages",
+        "body": "Yes, watch the table when the cup goes down. The pen and open page are right there."
+      },
+      {
+        "author": "park-breaks",
+        "body": "A notebook this small would fit in a jacket pocket."
+      }
+    ]
+  },
+  {
+    "slug": "color-study",
+    "name": "Kili Color Study",
+    "bio": "Kili editorial. Paint, palettes and small details from the studio.",
+    "category": "Inspiration",
+    "caption": "A pause at the easel. The bold shapes behind the canvas make their own color study. Film by AI25.Studio Studio / Pexels.",
+    "credit": "AI25.Studio Studio",
+    "source": "https://www.pexels.com/video/a-woman-painting-on-a-canvas-8049043/",
+    "license": "https://www.pexels.com/license/",
+    "sourceFile": "https://videos.pexels.com/video-files/8049043/8049043-hd_1080_1920_25fps.mp4",
+    "sourceSHA256": "e39ec3134e894f1c98e5bc3a94235dd99355492bb78ea9acfad071e5af0dd9db",
+    "clipStart": 0.4,
+    "duration": 10,
+    "portraitTime": 3,
+    "portraitCrop": [
+      254,
+      58,
+      766,
+      766
+    ],
+    "posterTime": 4.0,
+    "videoID": "54e7cdc4-ad2a-520f-8339-196f39c2e28d",
+    "hashes": {
+      "portrait.jpg": "6af914cdf998aa1b41b444551b9a9b86f2557ca3aae510e7b21d826b8ce78977",
+      "poster.jpg": "c3a990ab28c15b3e5f9ca812f4dbe7b32844e1c991a8d6fdb56c4a06564ad7d5",
+      "clip.mp4": "9f141009dfc65cb9862e7075348223702f512ceb00961b152c106cca22f1448f"
+    },
+    "accountID": "c11c78c3-ac85-4a32-835f-da5a34d2fc99",
+    "objects": {
+      "clip.mp4": "c11c78c3-ac85-4a32-835f-da5a34d2fc99/54e7cdc4-ad2a-520f-8339-196f39c2e28d.mp4",
+      "poster.jpg": "c11c78c3-ac85-4a32-835f-da5a34d2fc99/54e7cdc4-ad2a-520f-8339-196f39c2e28d.jpg",
+      "portrait.jpg": "c11c78c3-ac85-4a32-835f-da5a34d2fc99/portrait-54e7cdc4-ad2a-520f-8339-196f39c2e28d.jpg"
+    },
+    "follows": [
+      "cafe-pages",
+      "floral-notes"
+    ],
+    "likesPostsBy": [
+      "cafe-pages",
+      "floral-notes"
+    ],
+    "discussion": [
+      {
+        "author": "floral-notes",
+        "body": "Those blocks of yellow behind the easel make the white top stand out."
+      },
+      {
+        "author": "color-study",
+        "body": "Yes! The shapes in the background frame the artist even when the brush is still."
+      }
+    ]
+  },
+  {
+    "slug": "park-breaks",
+    "name": "Kili Park Breaks",
+    "bio": "Kili editorial. Fresh air and simple movement breaks.",
+    "category": "Wellness",
+    "caption": "A standing side stretch under the trees, with just enough space to reach. Film by Mikhail Nilov / Pexels.",
+    "credit": "Mikhail Nilov",
+    "source": "https://www.pexels.com/video/a-woman-exercising-at-a-park-8456967/",
+    "license": "https://www.pexels.com/license/",
+    "sourceFile": "https://videos.pexels.com/video-files/8456967/8456967-hd_1080_1920_25fps.mp4",
+    "sourceSHA256": "03284d35707a52aa573a9eccbc6caebd0c97db0065c3628a379c981e775a5060",
+    "clipStart": 1,
+    "duration": 12,
+    "portraitTime": 1.4,
+    "portraitCrop": [
+      253,
+      7,
+      637,
+      637
+    ],
+    "posterTime": 4.800000000000001,
+    "videoID": "0d22a758-f09a-5cea-bb82-49837ad71886",
+    "hashes": {
+      "portrait.jpg": "b9d2b96d9d64cf40de09eb065ad058e1e5a40138a75aeb031e68a7154c44a590",
+      "poster.jpg": "6c240335894062729f2d3b7228f8b072c505fe9b2c5b39451e59529f4ab6feef",
+      "clip.mp4": "3229bab444b09267f6747844719fe69bd12197c6835b7a85eaa67a9fae280918"
+    },
+    "accountID": "27595f1d-ec69-44d1-9f8e-9cb6c1dde3af",
+    "objects": {
+      "clip.mp4": "27595f1d-ec69-44d1-9f8e-9cb6c1dde3af/0d22a758-f09a-5cea-bb82-49837ad71886.mp4",
+      "poster.jpg": "27595f1d-ec69-44d1-9f8e-9cb6c1dde3af/0d22a758-f09a-5cea-bb82-49837ad71886.jpg",
+      "portrait.jpg": "27595f1d-ec69-44d1-9f8e-9cb6c1dde3af/portrait-0d22a758-f09a-5cea-bb82-49837ad71886.jpg"
+    },
+    "follows": [
+      "cafe-pages",
+      "slow-mornings"
+    ],
+    "likesPostsBy": [
+      "color-study",
+      "slow-mornings"
+    ],
+    "discussion": [
+      {
+        "author": "slow-mornings",
+        "body": "The canopy makes this look like such a quiet spot for a break."
+      },
+      {
+        "author": "park-breaks",
+        "body": "The wide framing leaves the branches in view even with an arm overhead."
+      }
+    ]
+  },
+  {
+    "slug": "slow-mornings",
+    "name": "Kili Slow Mornings",
+    "bio": "Kili editorial. Quiet reads and everyday rituals at home.",
+    "category": "Lifestyle",
+    "caption": "An open book on the kitchen counter and a blue cup within reach. A small morning ritual. Film by George Milton / Pexels.",
+    "credit": "George Milton",
+    "source": "https://www.pexels.com/video/woman-reading-a-book-while-drinking-coffee-7033416/",
+    "license": "https://www.pexels.com/license/",
+    "sourceFile": "https://videos.pexels.com/video-files/7033416/7033416-uhd_2160_3840_24fps.mp4",
+    "sourceSHA256": "5e56d2d7307e7a38c4a2c93cb0212563c8074798fe220761b0fc00a0a1f24ea9",
+    "clipStart": 0.2,
+    "duration": 9,
+    "portraitTime": 3,
+    "portraitCrop": [
+      756,
+      213,
+      1339,
+      1339
+    ],
+    "posterTime": 3.6,
+    "videoID": "52802451-f962-5f66-ac76-83996fe0f435",
+    "hashes": {
+      "portrait.jpg": "25c8e8c2d4dcb03469628eafe67ae09566c227fa5697d77e5a1ad0bb7f94d512",
+      "poster.jpg": "706007e956b13ec9604669a4eb401cc7390fd1e624687ac8d0f124fef087ce5d",
+      "clip.mp4": "7f396a9238140cd3fea3b3720201fce0744e6d35972bf2f39f8b1ce898e99ca5"
+    },
+    "accountID": "f91229a4-0b7a-4460-9cd2-1ad8bc91397e",
+    "objects": {
+      "clip.mp4": "f91229a4-0b7a-4460-9cd2-1ad8bc91397e/52802451-f962-5f66-ac76-83996fe0f435.mp4",
+      "poster.jpg": "f91229a4-0b7a-4460-9cd2-1ad8bc91397e/52802451-f962-5f66-ac76-83996fe0f435.jpg",
+      "portrait.jpg": "f91229a4-0b7a-4460-9cd2-1ad8bc91397e/portrait-52802451-f962-5f66-ac76-83996fe0f435.jpg"
+    },
+    "follows": [
+      "park-breaks",
+      "floral-notes"
+    ],
+    "likesPostsBy": [
+      "cafe-pages",
+      "park-breaks",
+      "floral-notes"
+    ],
+    "discussion": [
+      {
+        "author": "cafe-pages",
+        "body": "Countertop reading! The blue cup makes a lovely little bookmark for the eye."
+      },
+      {
+        "author": "slow-mornings",
+        "body": "That little pop of blue is the reason this frame became the cover."
+      },
+      {
+        "author": "floral-notes",
+        "body": "The hanging plant above the counter softens that whole corner."
+      }
+    ]
+  },
+  {
+    "slug": "floral-notes",
+    "name": "Kili Floral Notes",
+    "bio": "Kili editorial. Flowers, loose arrangements and color pairings.",
+    "category": "Inspiration",
+    "caption": "A few tall stems, airy white flowers and a little purple. Leaving space helps each shape stand out. Film by Yaroslav Shuraev / Pexels.",
+    "credit": "Yaroslav Shuraev",
+    "source": "https://www.pexels.com/video/woman-cutting-a-plants-8514359/",
+    "license": "https://www.pexels.com/license/",
+    "sourceFile": "https://videos.pexels.com/video-files/8514359/8514359-uhd_2160_3840_24fps.mp4",
+    "sourceSHA256": "332042d8550b22c71d10f5bb81f7d252547ee7bbc3e77c9b322815cd58d812cd",
+    "clipStart": 1.4,
+    "duration": 12,
+    "portraitTime": 2.1,
+    "portraitCrop": [
+      194,
+      502,
+      1684,
+      1684
+    ],
+    "posterTime": 4.800000000000001,
+    "videoID": "729f93d7-3eed-5f9f-ab3f-53e190c2bc04",
+    "hashes": {
+      "portrait.jpg": "f589a0b1b8fb75e7b65a91580aeadc3a45cf56b45df07ef06646c71ae361752c",
+      "poster.jpg": "872295de4a6028bc16ad0f70b38d8d6e967f6f642842fd09d46158182c6e298b",
+      "clip.mp4": "3e10e8178e27d0dd21df805c62ce785b30c94092a163d29eabe593901e73d8ac"
+    },
+    "accountID": "f461dbab-e80f-4117-bbeb-fcaa3ead465c",
+    "objects": {
+      "clip.mp4": "f461dbab-e80f-4117-bbeb-fcaa3ead465c/729f93d7-3eed-5f9f-ab3f-53e190c2bc04.mp4",
+      "poster.jpg": "f461dbab-e80f-4117-bbeb-fcaa3ead465c/729f93d7-3eed-5f9f-ab3f-53e190c2bc04.jpg",
+      "portrait.jpg": "f461dbab-e80f-4117-bbeb-fcaa3ead465c/portrait-729f93d7-3eed-5f9f-ab3f-53e190c2bc04.jpg"
+    },
+    "follows": [
+      "cafe-pages",
+      "color-study",
+      "slow-mornings"
+    ],
+    "likesPostsBy": [
+      "cafe-pages",
+      "color-study",
+      "park-breaks"
+    ],
+    "discussion": [
+      {
+        "author": "color-study",
+        "body": "Which detail would you carry over into a painting? Those purple stems caught my eye."
+      },
+      {
+        "author": "floral-notes",
+        "body": "The purple, then the fine white sprigs. Their different sizes give the arrangement breathing room."
+      }
+    ]
+  }
+]

@@ -24,9 +24,12 @@ Deno.serve(async (req) => {
     try { body = JSON.parse(raw); } catch { return json(400, { message: "The message could not be read." }); }
     if (!body || !uuid.test(String(body.sessionID))) return json(400, { message: "Reopen the conversation." });
     const session = { p_actor: actor, p_session: body.sessionID };
-    const openAIKey = Deno.env.get("OPENAI_API_KEY");
-    const model = Deno.env.get("KILI_AI_MODEL");
-    if (body.action !== "stop" && (!openAIKey || !model)) {
+    if (body.action !== "stop" && body.consent !== "assistant-groq-1") {
+      return json(409, { message: "Open AI Helper in the latest version of Kili and agree to share your messages with Groq." });
+    }
+    const groqKey = Deno.env.get("GROQ_API_KEY")?.trim();
+    const model = Deno.env.get("GROQ_MODEL")?.trim() || "openai/gpt-oss-20b";
+    if (body.action !== "stop" && !groqKey) {
       return json(503, { message: "The assistant is unavailable right now. Try again later." });
     }
     if (body.action !== undefined) {
@@ -49,31 +52,36 @@ Deno.serve(async (req) => {
     if (!claim.data.created) return json(409, { message: "The previous request is still processing. Try again shortly." });
     let reply: string;
     try {
-      const response = await fetch("https://api.openai.com/v1/responses", {
+      const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
         method: "POST",
-        headers: { Authorization: "Bearer " + openAIKey, "Content-Type": "application/json" },
+        headers: { Authorization: "Bearer " + groqKey, "Content-Type": "application/json" },
         body: JSON.stringify({
-          model, store: false, max_output_tokens: 900,
-          instructions: "You are Kili's everyday inspiration assistant. Offer concise, practical and kind ideas. For health questions, offer general lifestyle information and encourage professional help when appropriate.",
-          input: body.text,
+          model,
+          max_completion_tokens: 1024,
+          ...(model.startsWith("openai/gpt-oss-") ? { reasoning_effort: "low" } : {}),
+          messages: [
+            { role: "system", content: "You are Kili's everyday inspiration assistant. Offer concise, practical and kind ideas. For health questions, offer general lifestyle information and encourage professional help when appropriate." },
+            { role: "user", content: body.text },
+          ],
         }),
         signal: AbortSignal.timeout(42000),
       });
       if (!response.ok) throw new Error("Provider unavailable");
       const result = await response.json();
-      reply = (result.output ?? []).flatMap((item: {content?: {type:string;text?:string}[]}) =>
-        (item.content ?? []).filter((c) => c.type === "output_text").map((c) => c.text)
-      ).join("\n").trim();
-      if (!reply) throw new Error("Empty provider response");
+      const content = result.choices?.[0]?.message?.content;
+      if (typeof content !== "string" || !content.trim()) throw new Error("Empty provider response");
+      reply = content.trim();
     } catch {
       await db.rpc("kili_assistant_turn", { ...turn, p_release: true });
       return json(503, { message: "The assistant could not reply. Your message is ready to retry." });
     }
     const stored = await db.rpc("kili_assistant_turn", { ...turn, p_reply: reply });
     if (stored.error) return json(503, { message: "The reply could not be saved. Please try again." });
-    const current = await db.from("wallets").select("seconds").eq("actor", actor).single();
+    const current = await db.from("wallets").select("seconds,ai_pass_until").eq("actor", actor).single();
     if (current.error) return json(503, { message: "Please retry to collect your reply." });
-    return json(200, { text: stored.data.reply, seconds: current.data.seconds });
+    const passSeconds = current.data.ai_pass_until
+      ? Math.max(0, Math.ceil((Date.parse(current.data.ai_pass_until) - Date.now()) / 1000)) : 0;
+    return json(200, { text: stored.data.reply, seconds: current.data.seconds + passSeconds });
   } catch {
     return json(503, { message: "The assistant is unavailable. Please try again." });
   }

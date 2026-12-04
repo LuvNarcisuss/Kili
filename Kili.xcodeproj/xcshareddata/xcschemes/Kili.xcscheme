@@ -12,6 +12,10 @@
     <BuildableProductRunnable runnableDebuggingMode="0">
       <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="A3FA4E2BACCF64045DEB847F" BuildableName="Kili.app" BlueprintName="Kili" ReferencedContainer="container:Kili.xcodeproj" />
     </BuildableProductRunnable>
+    <StoreKitConfigurationFileReference identifier="../../Configuration/KiliCoins.storekit" />
+    <EnvironmentVariables>
+      <EnvironmentVariable key="KILI_XCODE_STORE" value="1" isEnabled="YES" />
+    </EnvironmentVariables>
   </LaunchAction>
   <ProfileAction buildConfiguration="Release" useCustomWorkingDirectory="NO">
     <BuildableProductRunnable runnableDebuggingMode="0">

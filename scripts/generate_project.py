@@ -2,6 +2,8 @@
 from pathlib import Path
 from hashlib import sha256
 from xml.etree import ElementTree as ET
+from uuid import NAMESPACE_URL, uuid5
+from decimal import Decimal
 import json
 import plistlib
 
@@ -15,6 +17,7 @@ info = {
     "CFBundleExecutable": "$(EXECUTABLE_NAME)", "CFBundleIdentifier": "$(PRODUCT_BUNDLE_IDENTIFIER)",
     "CFBundleInfoDictionaryVersion": "6.0", "CFBundleName": "$(PRODUCT_NAME)", "CFBundlePackageType": "APPL",
     "CFBundleShortVersionString": "$(MARKETING_VERSION)", "CFBundleVersion": "$(CURRENT_PROJECT_VERSION)",
+    "SKIncludeConsumableInAppPurchaseHistory": True,
     "LSRequiresIPhoneOS": True, "UILaunchStoryboardName": "LaunchScreen", "UIRequiredDeviceCapabilities": ["arm64"],
     "UISupportedInterfaceOrientations": ["UIInterfaceOrientationPortrait"],
     "UIApplicationSceneManifest": {"UIApplicationSupportsMultipleScenes": False},
@@ -23,6 +26,36 @@ info = {
     "NSPhotoLibraryAddUsageDescription": "Save a video to your library when its creator allows downloads.",
 }
 (config / "Info.plist").write_bytes(plistlib.dumps(info, sort_keys=False))
+
+# The local StoreKit catalog follows the same USD tiers as the app.
+catalog_path = root / "Kili" / "Resources" / "CoinPacks.json"
+packs = json.loads(catalog_path.read_text(), parse_float=Decimal)
+catalog_id = uuid5(NAMESPACE_URL, "app.kili.ios/CoinPacks")
+products = []
+for pack in packs:
+    name = f"{pack['coins']:,} Coins"
+    products.append({
+        "displayPrice": format(pack["price"], ".2f"),
+        "familyShareable": False,
+        "internalID": str(uuid5(catalog_id, pack["productID"])).upper(),
+        "localizations": [{
+            "description": f"Add {pack['coins']:,} coins to your Kili wallet.",
+            "displayName": name,
+            "locale": "en_US",
+        }],
+        "productID": pack["productID"],
+        "referenceName": name,
+        "type": "Consumable",
+    })
+fixture = {
+    "identifier": str(catalog_id).upper(),
+    "nonRenewingSubscriptions": [],
+    "products": products,
+    "settings": {"_locale": "en_US", "_storefront": "USA"},
+    "subscriptionGroups": [],
+    "version": {"major": 3, "minor": 0},
+}
+(config / "KiliCoins.storekit").write_text(json.dumps(fixture, indent=2) + "\n")
 
 def obj(name):
     return sha256(("Kili/" + name).encode()).hexdigest()[:24].upper()
@@ -60,8 +93,9 @@ add("framework","{isa = PBXBuildFile; productRef = "+obj("dependency")+";}")
 add("frameworks","{isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = "+refs("framework")+"; runOnlyForDeploymentPostprocessing = 0;}")
 add("code",'{isa = PBXFileSystemSynchronizedRootGroup; path = Kili; sourceTree = "<group>";}')
 add("plist",'{isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Configuration/Info.plist; sourceTree = "<group>";}')
+add("storekit",'{isa = PBXFileReference; lastKnownFileType = text; path = Configuration/KiliCoins.storekit; sourceTree = "<group>";}')
 add("products",'{isa = PBXGroup; children = '+refs("app")+'; name = Products; sourceTree = "<group>";}')
-add("group",'{isa = PBXGroup; children = '+refs("code","plist","products")+'; sourceTree = "<group>";}')
+add("group",'{isa = PBXGroup; children = '+refs("code","plist","storekit","products")+'; sourceTree = "<group>";}')
 add("target","{isa = PBXNativeTarget; buildConfigurationList = "+targetconfigs+"; buildPhases = "+refs("sources","frameworks","resources")+
     "; buildRules = (); dependencies = (); fileSystemSynchronizedGroups = "+refs("code")+"; name = Kili; packageProductDependencies = "+refs("dependency")+
     '; productName = Kili; productReference = '+obj("app")+'; productType = "com.apple.product-type.application";}')
@@ -84,6 +118,10 @@ for tag,configuration in [("LaunchAction","Debug"),("ProfileAction","Release")]:
         act.set("selectedDebuggerIdentifier","Xcode.DebuggerFoundation.Debugger.LLDB")
         act.set("selectedLauncherIdentifier","Xcode.DebuggerFoundation.Launcher.LLDB")
     reference(ET.SubElement(act,"BuildableProductRunnable",runnableDebuggingMode="0"))
+    if tag == "LaunchAction":
+        ET.SubElement(act, "StoreKitConfigurationFileReference", identifier="../../Configuration/KiliCoins.storekit")
+        variables = ET.SubElement(act, "EnvironmentVariables")
+        ET.SubElement(variables, "EnvironmentVariable", key="KILI_XCODE_STORE", value="1", isEnabled="YES")
 ET.SubElement(scheme,"AnalyzeAction",buildConfiguration="Debug")
 ET.SubElement(scheme,"ArchiveAction",buildConfiguration="Release",revealArchiveInOrganizer="YES")
 scheme_dir=project/"xcshareddata/xcschemes"

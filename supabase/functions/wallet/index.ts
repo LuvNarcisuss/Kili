@@ -1,9 +1,34 @@
+import { handlePurchase } from "./purchase.ts";
 import { Buffer } from "node:buffer";
+import { createPrivateKey } from "node:crypto";
 import { createClient } from "npm:@supabase/supabase-js@2.49.8";
 import { AppStoreServerAPIClient, Environment, SignedDataVerifier } from "npm:@apple/app-store-server-library@3.1.0";
 
 function json(status: number, body: Record<string, unknown>) {
   return Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
+}
+
+function appleVerification() {
+  const bundle = Deno.env.get("APPLE_BUNDLE_ID");
+  const issuer = Deno.env.get("APPLE_ISSUER_ID");
+  const keyID = Deno.env.get("APPLE_KEY_ID");
+  const privateKey = Deno.env.get("APPLE_PRIVATE_KEY")?.replace(/\\n/g, "\n");
+  const roots = Deno.env.get("APPLE_ROOTS_BASE64");
+  const store = Deno.env.get("APPLE_STORE_ENVIRONMENT");
+  const appID = Number(Deno.env.get("APPLE_APP_ID"));
+  if (!bundle || !issuer || !keyID || !privateKey || !roots ||
+      (store !== Environment.SANDBOX && store !== Environment.PRODUCTION) ||
+      (store === Environment.PRODUCTION && (!Number.isSafeInteger(appID) || appID <= 0))) return;
+
+  try {
+    if (createPrivateKey(privateKey).asymmetricKeyType !== "ec") return;
+    const certificates = roots.split(",").map((root) => Buffer.from(root.trim(), "base64"));
+    const verifier = new SignedDataVerifier(certificates, true, store, bundle, store === Environment.PRODUCTION ? appID : undefined);
+    const client = new AppStoreServerAPIClient(privateKey, keyID, issuer, bundle, store);
+    return { bundle, environment: store, verifier, client };
+  } catch {
+    return;
+  }
 }
 
 Deno.serve(async (req) => {
@@ -19,8 +44,14 @@ Deno.serve(async (req) => {
     const actor = auth.data.user?.id;
     if (!actor || auth.error) return json(401, { message: "Sign in again to use your wallet." });
     const body = await req.json().catch(() => null);
-    if (!["offers","verify","exchange"].includes(body?.action)) return json(400, { message: "Invalid wallet request." });
-    const aiReady = !!Deno.env.get("OPENAI_API_KEY") && !!Deno.env.get("KILI_AI_MODEL");
+    if (["checkout", "verifyReceipt", "verifySimulator"].includes(body?.action)) return await handlePurchase(db, actor, body);
+    if (!["offers","verify","exchange","history"].includes(body?.action)) return json(400, { message: "Invalid wallet request." });
+    if (body.action === "history") {
+      const history = await db.rpc("kili_wallet_history", { p_actor: actor });
+      if (history.error) return json(503, { message: "Wallet activity could not be loaded." });
+      return json(200, { entries: history.data });
+    }
+    const aiReady = Boolean(Deno.env.get("GROQ_API_KEY")?.trim());
     if (body.action === "exchange") {
       if (!aiReady) return json(503, { message: "AI time is unavailable right now." });
       const coins = Number(body.coins);
@@ -35,41 +66,40 @@ Deno.serve(async (req) => {
       }
       return json(200, { granted: grant.data === true });
     }
-    const rate = aiReady ? await db.rpc("kili_time_offer") : {data: null, error: null};
-    if (rate.error) return json(503, {message: "The time offer could not be loaded."});
-    const configured = await db.rpc("kili_coin_offers");
-    if (configured.error) return json(503, { message: "Coin packs could not be loaded." });
-    const bundle = Deno.env.get("APPLE_BUNDLE_ID");
-    const issuer = Deno.env.get("APPLE_ISSUER_ID");
-    const keyID = Deno.env.get("APPLE_KEY_ID");
-    const privateKey = Deno.env.get("APPLE_PRIVATE_KEY");
-    const roots = Deno.env.get("APPLE_ROOTS_BASE64");
-    const store = Deno.env.get("APPLE_STORE_ENVIRONMENT");
-    const appID = Number(Deno.env.get("APPLE_APP_ID") || "");
-    const sandbox = store === Environment.SANDBOX;
-    const production = store === Environment.PRODUCTION;
-    if (!bundle || !issuer || !keyID || !privateKey || !roots || (!sandbox && !production) || (production && !appID)) {
-      return body.action === "offers" ? json(200, { offers: [], timeOffer: rate.data }) : json(503, { message: "Purchase verification is unavailable." });
+    const apple = appleVerification();
+    if (body.action === "offers") {
+      const [catalog, rate] = await Promise.all([
+        db.rpc("kili_coin_offers"),
+        db.rpc("kili_time_plans"),
+      ]);
+      if (catalog.error) return json(503, { message: "Coin packs could not be loaded." });
+      if (rate.error) return json(503, { message: "The time offer could not be loaded." });
+      return json(200, { offers: apple ? catalog.data : [], verificationReady: !!apple, timeOffer: aiReady ? rate.data?.[0] : null, timePlans: rate.data, aiReady });
     }
-    const environment = sandbox ? Environment.SANDBOX : Environment.PRODUCTION;
-    const verifier = new SignedDataVerifier(roots.split(",").map((s) => Buffer.from(s.trim(),"base64")),true,environment,bundle,production ? appID : undefined);
-    const storeAPI = new AppStoreServerAPIClient(privateKey.replace(/\\n/g,"\n"), keyID, issuer, bundle, environment);
-    if (body.action === "offers") return json(200, { offers: configured.data, timeOffer: rate.data });
+    if (!apple) return json(503, { message: "Purchase verification is unavailable." });
     if (typeof body.transactionID !== "string" || !/^[0-9]{1,32}$/.test(body.transactionID) || typeof body.productID !== "string") {
       return json(400, { message: "The purchase could not be identified." });
     }
-    const lookup = await storeAPI.getTransactionInfo(body.transactionID);
+    const lookup = await apple.client.getTransactionInfo(body.transactionID);
     if (!lookup.signedTransactionInfo) return json(422, { message: "The App Store has not confirmed this purchase." });
-    const tx = await verifier.verifyAndDecodeTransaction(lookup.signedTransactionInfo);
+    const tx = await apple.verifier.verifyAndDecodeTransaction(lookup.signedTransactionInfo);
     if (tx.transactionId !== body.transactionID || tx.productId !== body.productID ||
         tx.appAccountToken?.toLowerCase() !== actor.toLowerCase() || tx.quantity !== 1 ||
-        tx.type !== "Consumable" || tx.revocationDate != null || tx.bundleId !== bundle || tx.environment !== environment) {
+        tx.type !== "Consumable" || tx.revocationDate != null || tx.bundleId !== apple.bundle || tx.environment !== apple.environment) {
       return json(422, { message: "This purchase could not be verified for this account." });
     }
-    const delivery = await db.rpc("kili_credit_purchase", { p_env: environment, p_tx: tx.transactionId,
+    const delivery = await db.rpc("kili_credit_purchase", { p_env: apple.environment, p_tx: tx.transactionId,
                                                           p_product: tx.productId, p_actor: actor });
-    if (delivery.error) return json(503, { message: "Your purchase is awaiting delivery." });
-    return json(200, { verified: true, transactionID: tx.transactionId });
+    if (delivery.error || typeof delivery.data !== "boolean") {
+      return json(503, { message: "Your purchase is awaiting delivery." });
+    }
+    return json(200, {
+      verified: true,
+      credited: delivery.data,
+      transactionID: tx.transactionId,
+      productID: tx.productId,
+      environment: tx.environment,
+    });
   } catch {
     return json(503, { message: "The wallet could not verify this request. Please try again." });
   }

@@ -2,6 +2,7 @@ import SwiftUI
 import PDFKit
 
 struct WelcomeView: View {
+    let returning: Bool
     @EnvironmentObject private var model: KiliModel
 
     var body: some View {
@@ -20,9 +21,19 @@ struct WelcomeView: View {
                     .frame(maxWidth: 350, maxHeight: 350)
                     .accessibilityHidden(true)
                 Spacer(minLength: 18)
-                PrimaryButton(title: "Welcome to Kili") { model.beginSignIn() }
-                    .padding(.horizontal, 30)
-                    .padding(.bottom, 26)
+                VStack(spacing: 4) {
+                    PrimaryButton(title: model.resumingAccount ? "Please wait…" : (returning ? "Continue" : "Welcome to Kili")) {
+                        if returning { model.continueSavedAccount() } else { model.beginSignIn() }
+                    }
+                    if returning {
+                        Button("Switch account") { model.switchAccount() }
+                            .font(.subheadline.weight(.semibold))
+                            .frame(minHeight: 44)
+                    }
+                }
+                .disabled(model.resumingAccount)
+                .padding(.horizontal, 30)
+                .padding(.bottom, 26)
             }
         }
     }
