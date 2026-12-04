@@ -1,0 +1,28 @@
+// !$*UTF8*$!
+{
+ archiveVersion = 1;
+ classes = {};
+ objectVersion = 77;
+ objects = {
+  CE2457E239D7C7A08F188572 = {isa = XCBuildConfiguration; buildSettings = {SDKROOT = "iphoneos"; IPHONEOS_DEPLOYMENT_TARGET = "17.0"; SWIFT_VERSION = "5.0"; CLANG_ENABLE_MODULES = "YES"; CLANG_ENABLE_OBJC_ARC = "YES"; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; DEBUG_INFORMATION_FORMAT = "dwarf"; ENABLE_TESTABILITY = "YES"; SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG";}; name = Debug;};
+  D4C845775BEDB7790B4FA349 = {isa = XCBuildConfiguration; buildSettings = {SDKROOT = "iphoneos"; IPHONEOS_DEPLOYMENT_TARGET = "17.0"; SWIFT_VERSION = "5.0"; CLANG_ENABLE_MODULES = "YES"; CLANG_ENABLE_OBJC_ARC = "YES"; SWIFT_OPTIMIZATION_LEVEL = "-O"; DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";}; name = Release;};
+  D0A2E73912EB35EEC08103F5 = {isa = XCConfigurationList; buildConfigurations = (CE2457E239D7C7A08F188572, D4C845775BEDB7790B4FA349); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;};
+  E604473775815F33DA59F8C6 = {isa = XCBuildConfiguration; buildSettings = {PRODUCT_NAME = "Kili"; PRODUCT_BUNDLE_IDENTIFIER = "app.kili.ios"; CODE_SIGN_STYLE = "Automatic"; TARGETED_DEVICE_FAMILY = "1"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = "NO"; SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = "NO"; SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = "NO"; INFOPLIST_FILE = "Configuration/Info.plist"; GENERATE_INFOPLIST_FILE = "NO"; ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon"; MARKETING_VERSION = "1.0"; CURRENT_PROJECT_VERSION = "1"; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks"; ENABLE_USER_SCRIPT_SANDBOXING = "YES";}; name = Debug;};
+  9A3E6E8F389AA7D23A159AC0 = {isa = XCBuildConfiguration; buildSettings = {PRODUCT_NAME = "Kili"; PRODUCT_BUNDLE_IDENTIFIER = "app.kili.ios"; CODE_SIGN_STYLE = "Automatic"; TARGETED_DEVICE_FAMILY = "1"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = "NO"; SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = "NO"; SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = "NO"; INFOPLIST_FILE = "Configuration/Info.plist"; GENERATE_INFOPLIST_FILE = "NO"; ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon"; MARKETING_VERSION = "1.0"; CURRENT_PROJECT_VERSION = "1"; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks"; ENABLE_USER_SCRIPT_SANDBOXING = "YES";}; name = Release;};
+  C1688478C4D315CBD6A5F84A = {isa = XCConfigurationList; buildConfigurations = (E604473775815F33DA59F8C6, 9A3E6E8F389AA7D23A159AC0); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;};
+  910EBDEB889F5340A6208A5C = {isa = PBXFileReference; explicitFileType = wrapper.application; path = Kili.app; sourceTree = BUILT_PRODUCTS_DIR;};
+  285A748021C6BFAA4E4303E9 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;};
+  7F2715973623FD194E773402 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;};
+  C6FDC1FDAD68CA9E797ABECA = {isa = XCRemoteSwiftPackageReference; repositoryURL = "https://github.com/stasel/WebRTC.git"; requirement = {kind = exactVersion; version = 137.0.0;};};
+  D916A4739EEBE8F64053AF9C = {isa = XCSwiftPackageProductDependency; package = C6FDC1FDAD68CA9E797ABECA; productName = WebRTC;};
+  6363B20082DF0CA4DD436F78 = {isa = PBXBuildFile; productRef = D916A4739EEBE8F64053AF9C;};
+  239F2AC8974A0C33A9A338B9 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (6363B20082DF0CA4DD436F78); runOnlyForDeploymentPostprocessing = 0;};
+  EE0D4613C0133015AF833624 = {isa = PBXFileSystemSynchronizedRootGroup; path = Kili; sourceTree = "<group>";};
+  3F8065F71896ED7571B0FA45 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Configuration/Info.plist; sourceTree = "<group>";};
+  4A31F4DAB1CC8F8CFC0459B3 = {isa = PBXGroup; children = (910EBDEB889F5340A6208A5C); name = Products; sourceTree = "<group>";};
+  727A9AEE0BD5F442FC8EEF36 = {isa = PBXGroup; children = (EE0D4613C0133015AF833624, 3F8065F71896ED7571B0FA45, 4A31F4DAB1CC8F8CFC0459B3); sourceTree = "<group>";};
+  A3FA4E2BACCF64045DEB847F = {isa = PBXNativeTarget; buildConfigurationList = C1688478C4D315CBD6A5F84A; buildPhases = (285A748021C6BFAA4E4303E9, 239F2AC8974A0C33A9A338B9, 7F2715973623FD194E773402); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (EE0D4613C0133015AF833624); name = Kili; packageProductDependencies = (D916A4739EEBE8F64053AF9C); productName = Kili; productReference = 910EBDEB889F5340A6208A5C; productType = "com.apple.product-type.application";};
+  10F9D8AA0EF171C5769B8951 = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 1620; TargetAttributes = {A3FA4E2BACCF64045DEB847F = {CreatedOnToolsVersion = 16.2; SystemCapabilities = {com.apple.InAppPurchase = {enabled = 1;};};};};}; buildConfigurationList = D0A2E73912EB35EEC08103F5; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = 727A9AEE0BD5F442FC8EEF36; packageReferences = (C6FDC1FDAD68CA9E797ABECA); preferredProjectObjectVersion = 77; productRefGroup = 4A31F4DAB1CC8F8CFC0459B3; projectDirPath = ""; projectRoot = ""; targets = (A3FA4E2BACCF64045DEB847F);};
+ };
+ rootObject = 10F9D8AA0EF171C5769B8951;
+}

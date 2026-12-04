@@ -1,0 +1,169 @@
+# Kili
+
+## Functional design and artwork reference
+
+**Current product** — Kili is a native Swift app for iPhone. This document preserves the original board inventory and visual decisions. The implementation and its service status are recorded in README.md.
+
+**Confirmed after the artwork review** — Email and password authenticate against Kili’s dedicated Supabase project. Sign-in offers registration for a new email and opens Discover after account creation. All user-facing errors open native alerts. Discovery, creation and playback operate on recorded short videos. The wallet contains seven slots with empty price, coin quantity and product identifier fields.
+
+**Product promise** — Find an idea worth trying, save it for later, and connect with the person who shared it. Someone might discover a video about arranging a small desk, save it, ask the creator about the lighting, and share their own setup the next day. The AI helper gives people a private place to explore everyday ideas.
+
+**Reading this proposal** — The artwork index records what is visible. The workflows describe the approved direction and distinguish proposals where the artwork leaves a choice open. The current source and deployed configuration are documented in README.md.
+
+## Navigation
+
+| Destination | What a person comes here to do | Entry points |
+| --- | --- | --- |
+| **Discover** | Browse lifestyle videos and share an idea of their own. | Topic strip, video player, creator profiles, comments, sharing, search, and the proposed publish shortcut. |
+| **AI Helper** | Get help with a mood, a sleep routine, a daily question, or a creative prompt. | Four topic cards, start or resume a conversation, remaining time, and the wallet when needed. |
+| **Messages** | Find a friend, catch up, or start a call. | Friends strip, full friend list, incoming requests, recent chats, and search. |
+| **Profile** | Manage public posts, private saves, social connections, coins, and account settings. | Edit profile, followers, following, saved posts, my posts, wallet, and settings. |
+
+The navigation board shows four icons in matching active and inactive sets. Discover, AI Helper, and Messages visibly activate the first, second, and third icons respectively. Use the fourth for Profile. Keep Publish as an action. The gradient paper plane at the top of Discover is the proposed entry because the art supplies a composer and places Messages in the tab bar. Give the button the accessible name **Create post**. Keep the original feed position when returning from a profile, a search result, or the composer.
+
+## 1. Entry and identity
+
+Show the colorful two-bubble mark on launch. The welcome screen pairs Kili branding and a portrait collage with **Welcome to Kili**. Open Discover only after sign-in, registration, or restoration of an authenticated session. Account actions require an email and password. The sign-in form includes agreement consent and accessible links. The underlined **Sign up** link below **Sign in** opens the registration form. **Sign in** switches back. The email is retained and both password fields are cleared when switching modes. For an unregistered email, ask whether to register. **OK** opens two secure fields and a **Confirm** button. Prefill the editable first field with the sign-in password and leave the second empty. Matching passwords allow registration. Open Discover and display **Registration successful** once the account session is ready. Store the authenticated session in the Keychain. Account recovery remains a separate product decision.
+
+## 2. Discover, play, and save
+
+- **Browse.** Use a single-column feed of large, rounded video cards. Keep the channel strip visible near the top. Use **For You**, **Lifestyle**, **Inspiration**, and **Wellness**, with the last name completed from the cropped label. Suggested material includes home organization, personal style, simple routines, rest, and small creative projects. For the first release, editorial topic assignments can populate the channels. The recommendation algorithm is open.
+- **Play.** Show one active playback state, a mute control, elapsed and total time, a progress control, creator name, avatar, posting time, caption, and the people-who-liked summary. Pause when leaving the feed or opening another video. Keep playback controls reachable over light or dark footage. The pictured clip reads `00:14/06:14`. Set upload length and size limits separately.
+- **Interact.** A heart toggles a like. Committed changes update the count once. The speech bubble opens Comments, the curved arrow opens the recipient sheet, and the information button opens actions for the post or creator. Tapping the creator opens their public profile.
+- **Save.** Add **Save** and **Remove from Saved** to post actions to give the collection screen an entry path. Keep bookmarks private and independent of likes. Opening a saved card returns to the post player. A removed or unavailable post shows an unavailable state and can be removed from Saved.
+- **Search.** The magnifier has artwork. The proposed results view searches post captions and creator names, groups the results under **Posts** and **People**, and supports empty, loading, and retry states. In Messages the same symbol searches friends and existing conversations.
+
+## 3. Create, discuss, and share
+
+| Flow | Recommended behavior |
+| --- | --- |
+| **Publish a video** | Open the composer, select one video, preview or replace it, enter a caption, choose the forwarding and download setting, then tap **Post**. The source labels the primary action *Release*. The same Yes/No control governs both permissions and is shown set to Yes in the artwork. Display the saved setting before submission. The native media picker should open only when someone chooses an upload. |
+| **Complete or retry a post** | Keep the selected media and caption after an upload failure. Prevent repeat taps from publishing twice. Show processing or review status while applicable. Once available to others, the video appears on the author's profile and is eligible for its feed channel. |
+| **Comment** | Open a sheet over the same video. Each row shows the author, time, text, and an information action. The feed's quick input and the sheet's **Send** action write to the same discussion. Preserve unsent text on failure and update the count on acceptance. Add a report action for someone else's comment and deletion for one's own. |
+| **Forward** | The share sheet lists individual recipients with an action on each row. Send a reference to the post into the selected friend's chat. Show success per recipient once the service accepts it. Opening the reference loads the current post and checks its availability. |
+| **Download** | Add **Download** to the post menu when the author permits it and an authorized media file is available. Recheck the post's permission for each forward and download. With sharing disabled, viewing and private bookmarking can remain available. |
+
+One AI consent overlay sits on a different composer titled *Share Your Emotions*. A photo tile, voice input, a 12-second recording with playback and delete controls, and **Share Post** are visible behind it. Treat photo-and-voice journaling as an optional product decision. The standalone composer and the main feed support a coherent video-first release on their own.
+
+## 4. Profiles and relationships
+
+**Public profile.** Show the cover, avatar, name, short bio, Followers and Following counts, follow state, action menu, and a two-column grid of published videos. A tap on a cover opens the player. Use a single **Follow** or **Following** button for the current relationship. Place any proposed connection request in the profile menu. The public profile artwork has no dedicated call control.
+
+**Own profile.** Provide **Saved**, **My Posts**, **Settings**, a wallet banner with the current balance, and a two-column grid of public posts. Map the source's star bookmark *My Timeline* to **Saved** and the heart *My Moments* to **My Posts**. Use **Edit profile** for nickname, bio, and avatar selection, removal, and saving. The shown cover can remain a display element until a cover editing flow is specified.
+
+**Ownership.** In Saved, the trash action removes only that account's reference. In My Posts, **Delete post** identifies the work and asks for irreversible deletion. After deletion, remove it from public grids and feeds and make forwarded references unavailable. The source uses the same trash graphic for these two actions and for unblocking. Give each a specific label.
+
+| Relationship | Product rule |
+| --- | --- |
+| **Following / Followers** | Following lists the people I follow. Followers lists the people who follow me. The Followers row can offer **Follow back**. Display actual counts consistently on both profiles. |
+| **Friends** | Propose deriving friendship from two active follows. When both people follow each other, add them to Friends and enable direct messages and video calls. On loss of either follow, keep prior history readable and disable new contact. Show the mutual-follow notice when someone attempts a restricted action. |
+| **Requests** | The request screen is titled *Friend request* and shows an accept button labeled *Pass*. Propose **Request to connect** for someone I already follow and **Accept** for the recipient, with a clear explanation that acceptance follows back. Manual follow-back has the same result. **Dismiss** resolves the request only. Prevent duplicate requests and retire stale ones. |
+| **Blocked** | Blocking from a post, comment, profile, or private conversation prevents new follows, requests, shares, messages, and calls between the two accounts. Hide their content from each other's feeds. **Unblock** in Settings restores eligibility for future contact and leaves prior follows disconnected. |
+
+## 5. Messages and video calls
+
+The inbox groups a horizontal **Friends** strip with **View all** above **Recent chats**. Use the people icon for requests and the magnifier for search. Rows show the other person's avatar, name, message preview, time, and unread count. The trash action revealed by a swipe should say **Remove from my inbox**. The brush icons on two screens have ambiguous scope. If kept, give them an explicit action and confirmation, such as **Mark all as read** in the inbox. Show a green presence dot only while the service has recent presence information.
+
+Open a friend's conversation from the friends list or a recent chat. Support text, received post cards, timestamps, unread updates, sending, failure, and retry. The top-right menu offers reporting and blocking. The composer has a dedicated video-call button. A sender sees a delivery acknowledgment only when the messaging service can supply it.
+
+Before calling, recheck mutual follow and block status. Request camera and microphone access at the point of use. Provide calling, incoming, connected, declined, unanswered, interrupted, and ended states. Show the remote participant full screen and the local camera preview in the inset. The artwork and exported icons support switching cameras, camera on/off, speaker selection, microphone mute/unmute, and ending the call. Show permission recovery on the affected control and make **End call** distinct. A call tariff is unspecified. The only low-time screen in the package belongs to AI Helper.
+
+## 6. AI Helper
+
+| Topic in the artwork | An example task |
+| --- | --- |
+| **Mood Boost** | Suggest a small break after a tiring day. |
+| **Sleep Tips** | Help plan a quieter evening routine. |
+| **Life Advice** | Make a busy morning easier to organize. |
+| **Inspiration** | Find a creative way to reuse something at home. |
+
+Select a card for a suggested prompt, or use the main action to start with a blank input. Keep AI chat private and separate from friend messages. The source shows a robot header, text bubbles, timestamps, a remaining-time indicator, and **Send**. Give the user a way back to topics. Show waiting, failed, and retry states. Keep their draft when a response fails.
+
+Before sending personal text to an external AI provider, explain which provider receives it, what is sent, and how it is retained. **Agree** enables sending. **Disagree** or closing returns to the helper without transferring text or spending coins. Align the source's retention claim with the actual provider agreement and service behavior. [Apple App Review Guidelines, 5.1.2](https://developer.apple.com/app-store/review/guidelines/#data-use-and-sharing)
+
+The proposed commercial model exchanges coins for AI time. Show both the coin total and the time granted before confirmation. Keep the countdown attached to an active, usable AI session. Pause on exit, backgrounding, or service interruption. Warn once when the remaining time first falls below ten minutes. **Top up** opens the wallet and **Not now** resumes with the remaining time. At zero, preserve the conversation and draft, then offer a new time purchase before accepting another paid request. Final rates, time increments, and session rules require approval.
+
+## 7. Wallet, safety, and settings
+
+**Wallet.** The screen shows a balance and twelve repeated product cards arranged in three columns. The art uses the same `$9.99` price repeatedly, `999` beside the AI start button, and `50` on a generic spend confirmation. These figures establish neither an approved catalog nor an exchange rate. Show one live balance across Profile, Wallet, and spend confirmations. For iPhone, use StoreKit 1 consumables with approved product identifiers, quantities, and storefront prices. Credit each verified transaction once. Keep cancellation, pending approval, and failure distinct. A decision to purchase coins is separate from the decision to spend them on AI time.
+
+**Coin terms.** The source describes coins as for in-app use, nontransferable, and unavailable for cash withdrawal. It also depicts a 180-day expiry. Purchased coins must remain available without an expiry date. [Apple App Review Guidelines, 3.1.1](https://developer.apple.com/app-store/review/guidelines/#in-app-purchase)
+
+**Report and block.** The illustrated sheet offers **Report**, **Block**, and **Close**. Complete the report flow with a target, a reason, optional details, and receipt following service acceptance. Keep reports private, prevent duplicate sends, and provide a review destination for submitted reports. Blocking takes effect independently and must remain usable while a report is being processed.
+
+**Settings.** Preserve the six entries shown. Use **Blocked accounts**, **Privacy Policy**, **Terms of Use**, **Contact Us**, **Community Guidelines**, and **Delete Account**. Unblocking names the affected person. Account deletion identifies the signed-in account, explains the consequences for posts, social access, and the wallet, obtains explicit confirmation, and reports the actual request outcome. Publish policy text, community rules, and a contact route that belong to the eventual operator.
+
+## Artwork index
+
+Numbers follow the order of the entries in the product archive, starting at one. The archive holds 26 phone-sized compositions at 780 x 1688 and the three special boards called out below. Each row corresponds to one image.
+
+| No. | Artwork | Visible evidence |
+| --- | --- | --- |
+| 01 | Launch | Centered two-bubble mark on a pastel gradient. |
+| 02 | Wallet | Balance, coin terms, stacked pink coins, twelve offer cards. |
+| 03 | Following | Avatar, nickname, bio, and gray or gradient *Followed* buttons. |
+| 04 | Collection | Two-column saved-video grid, playback overlay, individual trash controls. |
+| 05 | Followers | Profile rows with a person-plus action. |
+| 06 | Settings | Blocked users, privacy, terms, contact, community rules, account deletion. |
+| 07 | Blocked users | Account rows with trash controls. |
+| 08 | Edit profile | Nickname, signature, profile image upload and removal, save. |
+| 09 | Friend requests | Incoming person rows, *Pass*, brush action. |
+| 10 | Friends | Person rows with individual *Chat* buttons. |
+| 11 | Direct chat | Name, more menu, timed text bubbles, video button, input, send. |
+| 12 | Inbox | Search, requests badge, friends strip, recent chats, unread counts, swipe removal. |
+| 13 | Own profile | Hero portrait, edit, counts, three shortcuts, wallet banner, historical posts. |
+| 14 | Report and block sheet | A dimmed feed with Report, Block, and Close. |
+| 15 | AI chat | Robot header, countdown, two-party text exchange, timestamps, input. |
+| 16 | My videos | Two-column personal video grid with play and delete. |
+| 17 | Video call | Remote video, inset preview, more menu, five call controls and alternate states. |
+| 18 | AI consent | Server processing notice, consent and decline, separate close control over an alternate composer. |
+| 19 | Public profile | Portrait cover and avatar, follower totals, bio, follow states, historical posts. |
+| 20 | Share sheet | Recipient rows, individual forwarding buttons, sheet handle over the feed. |
+| 21 | Low AI time | Less than ten minutes remaining, top-up, defer, and close. |
+| 22 | Create post | Single upload area, description, shared forwarding/download preference, publish action. |
+| 23 | Navigation board | 780 x 490. Four symbols with their selected and unselected appearances. |
+| 24 | Welcome | *Inspiration Online*, portrait collage, single *Direct login* action. |
+| 25 | Discover | *LiveVibe*, channels, media controls, engagement actions, creator details, inline comment field. |
+| 26 | AI Helper | Robot header, four illustrated prompt cards, primary action with coin graphic. |
+| 27 | Dialog board | 780 x 2686. Insufficient balance, spending confirmation, mutual-follow notice, irreversible deletion. |
+| 28 | Comments sheet | Author, time, text, information action, input, and send over the feed. |
+| 29 | App icon | 2048 x 2048. Glossy overlapping speech bubbles and a heart. |
+
+## Asset and interaction notes
+
+- The slice archive contains 627 PNGs, organized into 209 complete 1x, 2x, and 3x families. Comparing the RGBA pixels at all three scales yields 115 distinct families. Repeated exports cover rows, playback buttons, back arrows, price pills, labels, and sheet actions. There are no source video files in either archive.
+- The slices confirm white and pink hearts, play and pause, audio on and off, four colored and neutral tab pairs, and active and inactive call controls. Render the state that applies at that moment. The screen compositions sometimes place multiple alternatives over the same example video.
+- Retain the gradients, illustrated helper, wallet coin artwork, custom navigation icons, rounded white cards, and video-forward layout. Keep changing balances, storefront prices, names, countdowns, counters, and buttons as readable text. Some exported backgrounds already contain branding, headings, or topic text and will need clean layers or replacement artwork.
+- Provide a minimum 44 x 44 pt tap area for compact icons, readable contrast above video, accessible labels and state announcements, and text that can enlarge. Keep the input visible above the keyboard and return focus to the originating control when a sheet closes.
+- The archives supply screen and interface art. Prepare licensed or original lifestyle clips, covers, portraits, and an asset record before populating a release. Actual users, posts, presence, chat delivery, moderation, and payments require their respective services.
+
+### Slice index
+
+Count one family for each consecutive set of three files in archive order. The ranges below cover every family. The two grid ranges have shared artwork for Saved and My Posts, so their precise screen assignment is open.
+
+| Family numbers | Visible assets |
+| --- | --- |
+| 001 | Launch composition. |
+| 002–010, 027–035 | Back arrows, playback overlays, trash controls, and backgrounds for the two media grids. |
+| 011–026 | Wallet heading, large and small coin stacks, empty price pill, eleven matching price graphics. |
+| 036–039, 040–044, 045–050 | Following buttons, follower add actions, blocked-user removal buttons, backgrounds and navigation. |
+| 051–057, 058–062 | Settings row symbols and profile editing assets, including upload art and remove-image control. |
+| 063–073 | Own profile, wordmark, wallet banner, editing, post headings, playback overlays, and three shortcuts. |
+| 074–080, 081–090, 091–098 | Friend list and Chat buttons, public profile and follow states, then request rows and acceptance controls. |
+| 099–104, 105–115, 116–127 | Direct chat composer, video-call controls and alternate states, then inbox tools, unread-related navigation, and swipe removal. |
+| 128–133, 134–137, 138–144, 145–148 | AI chat, AI consent, topic landing view and coin action, then low-time warning choices. |
+| 149–160 | Balance, spending, mutual-follow and deletion dialog artwork, buttons, and dismiss controls. |
+| 161–181 | Feed background and wordmark, search, paper plane, follow buttons, navigation, player states, and social actions. |
+| 182–188, 189–193, 194–198 | Recipient forwarding controls, comment tools and send action, then media selection and publishing. |
+| 199–206, 207–208, 209 | Four active and inactive tab icons, welcome composition and login button, then the standalone app icon. |
+
+## Release scope and acceptance
+
+| Delivery group | Scenarios to verify when implementation is authorized |
+| --- | --- |
+| **Content and profiles** | A viewer can select a channel, play a video, comment, save, and reopen the same post. A creator can publish once after a retry, and deleting their post makes it unavailable elsewhere. Removing a private save leaves the creator's post intact. |
+| **Social contact** | Following once permits discovery. After a follow-back, both accounts can chat and call. Blocking or loss of mutual follow prevents new contact, including calls launched from existing history. A forwarded post honors both its sharing setting and current visibility. |
+| **AI and wallet** | Declining consent transmits no text. The wallet credits a verified purchase once across repeated notifications. An explicitly confirmed exchange grants the stated time once. Interrupted service pauses the proposed timer, and a low-time warning links back to the same conversation after top-up. |
+| **Account and trust** | Reports reach review, permission denials are recoverable, and account deletion has a clear confirmed outcome. A failed upload, message, purchase, or deletion stays recoverable and never displays a misleading success state. |
+
+**Remaining release decisions** — Confirm the production signing identity and Bundle ID, coin pack values, AI model access and time offer, TURN relay service, media rights for release, and operator-approved policy details. Photo-and-voice journaling remains optional. See README.md for the source and deployment evidence.

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<document type="com.apple.InterfaceBuilder3.CocoaTouch.Storyboard.XIB" version="3.0" toolsVersion="23504" targetRuntime="iOS.CocoaTouch" useAutolayout="YES" launchScreen="YES" useSafeAreas="YES" colorMatched="YES" initialViewController="screen">
+  <device id="retina6_12" orientation="portrait" appearance="light"/>
+  <dependencies><deployment identifier="iOS"/><plugIn identifier="com.apple.InterfaceBuilder.IBCocoaTouchPlugin" version="23506"/></dependencies>
+  <scenes><scene sceneID="scene"><objects><viewController id="screen" sceneMemberID="viewController"><view key="view" contentMode="scaleToFill" id="surface"><rect key="frame" x="0" y="0" width="393" height="852"/>
+    <subviews>
+      <imageView clipsSubviews="YES" userInteractionEnabled="NO" contentMode="scaleAspectFill" image="Pastel" translatesAutoresizingMaskIntoConstraints="NO" id="bg"/>
+      <imageView clipsSubviews="YES" userInteractionEnabled="NO" contentMode="scaleAspectFit" image="LaunchMark" translatesAutoresizingMaskIntoConstraints="NO" id="mark"><constraints><constraint firstAttribute="width" constant="94" id="w"/><constraint firstAttribute="height" constant="94" id="h"/></constraints></imageView>
+    </subviews>
+    <constraints><constraint firstItem="bg" firstAttribute="top" secondItem="surface" secondAttribute="top" id="t"/><constraint firstItem="bg" firstAttribute="bottom" secondItem="surface" secondAttribute="bottom" id="b"/><constraint firstItem="bg" firstAttribute="leading" secondItem="surface" secondAttribute="leading" id="l"/><constraint firstItem="bg" firstAttribute="trailing" secondItem="surface" secondAttribute="trailing" id="r"/><constraint firstItem="mark" firstAttribute="centerX" secondItem="surface" secondAttribute="centerX" id="cx"/><constraint firstItem="mark" firstAttribute="centerY" secondItem="surface" secondAttribute="centerY" id="cy"/></constraints>
+  </view></viewController><placeholder placeholderIdentifier="IBFirstResponder" id="responder" sceneMemberID="firstResponder"/></objects></scene></scenes>
+  <resources><image name="Pastel" width="390" height="844"/><image name="LaunchMark" width="94" height="94"/></resources>
+</document>
+

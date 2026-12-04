@@ -1,0 +1,384 @@
+import SwiftUI
+import PDFKit
+
+struct WelcomeView: View {
+    @EnvironmentObject private var model: KiliModel
+
+    var body: some View {
+        ZStack {
+            Backdrop()
+            VStack(spacing: 0) {
+                Spacer(minLength: 18)
+                Image("BrandMark").resizable().scaledToFit()
+                    .frame(width: 74, height: 74)
+                    .clipShape(RoundedRectangle(cornerRadius: 19))
+                    .accessibilityLabel("Kili")
+                Text("Kili").font(.system(size: 43, weight: .black, design: .rounded))
+                    .padding(.top, 6)
+                Spacer(minLength: 10)
+                Image("WelcomeCollage").resizable().scaledToFit()
+                    .frame(maxWidth: 350, maxHeight: 350)
+                    .accessibilityHidden(true)
+                Spacer(minLength: 18)
+                PrimaryButton(title: "Welcome to Kili") { model.beginSignIn() }
+                    .padding(.horizontal, 30)
+                    .padding(.bottom, 26)
+            }
+        }
+    }
+}
+
+private enum Agreement: String, Identifiable {
+    case terms = "Terms of Service", privacy = "Privacy Policy"
+    var id: Self { self }
+    var resource: String { self == .terms ? "TermsOfService" : "PrivacyPolicy" }
+}
+
+private struct AgreementReader: UIViewRepresentable {
+    let document: PDFDocument
+    func makeUIView(context: Context) -> PDFView {
+        let reader = PDFView()
+        reader.autoScales = true
+        reader.displayDirection = .vertical
+        reader.displayMode = .singlePageContinuous
+        reader.document = document
+        return reader
+    }
+    func updateUIView(_ reader: PDFView, context: Context) {}
+}
+
+private struct LegalView: View {
+    let agreement: Agreement
+    @EnvironmentObject private var model: KiliModel
+    @State private var document: PDFDocument?
+
+    var body: some View {
+        ZStack {
+            Backdrop()
+            if let document { AgreementReader(document: document) }
+        }
+        .navigationTitle(agreement.rawValue)
+        .navigationBarTitleDisplayMode(.inline)
+        .task {
+            guard let url = Bundle.main.url(forResource: agreement.resource, withExtension: "pdf"),
+                  let pdf = PDFDocument(url: url) else {
+                model.alert("This document could not be opened.")
+                return
+            }
+            document = pdf
+        }
+    }
+}
+
+struct AccountView: View {
+    @EnvironmentObject private var model: KiliModel
+    @State private var email = ""
+    @State private var password = ""
+    @State private var registering = false
+    @State private var confirmation = ""
+    @State private var agreed = false
+    @State private var submitting = false
+    @State private var agreement: Agreement?
+    @FocusState private var focused: Field?
+    private enum Field { case email, password, confirmation }
+
+    var body: some View {
+        ZStack {
+            Backdrop()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 12) {
+                        Image("BrandMark").resizable().frame(width: 50, height: 50)
+                            .clipShape(RoundedRectangle(cornerRadius: 13)).accessibilityHidden(true)
+                        Text("Kili").font(.system(size: 33, weight: .black, design: .rounded))
+                    }
+                    .padding(.top, 18)
+                    Image("WelcomeCollage").resizable().scaledToFit()
+                        .frame(maxWidth: .infinity)
+                        .frame(height: focused == nil ? (registering ? 138 : 185) : 54)
+                        .accessibilityHidden(true)
+                    Text(registering ? "Create your account" : "Sign in")
+                        .font(.largeTitle.bold())
+                    TextField("Email address", text: $email)
+                        .keyboardType(.emailAddress).textContentType(.username)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .focused($focused, equals: .email).submitLabel(.next)
+                        .onSubmit { focused = .password }.modifier(AccountFieldStyle())
+                    SecureField("Password", text: $password)
+                        .textContentType(registering ? .newPassword : .password)
+                        .focused($focused, equals: .password)
+                        .submitLabel(registering ? .next : .go)
+                        .onSubmit {
+                            if registering { focused = .confirmation } else { submit() }
+                        }
+                        .modifier(AccountFieldStyle())
+                    if registering {
+                        SecureField("Confirm password", text: $confirmation)
+                            .textContentType(.newPassword).focused($focused, equals: .confirmation)
+                            .submitLabel(.go).onSubmit { submit() }.modifier(AccountFieldStyle())
+                    }
+                    HStack(alignment: .center, spacing: 2) {
+                        Button { agreed.toggle() } label: {
+                            Text(agreed ? "✓" : "").font(.headline.bold())
+                                .foregroundStyle(.white).frame(width: 22, height: 22)
+                                .background(agreed ? Color.purple : .white,
+                                            in: RoundedRectangle(cornerRadius: 6))
+                                .overlay(RoundedRectangle(cornerRadius: 6).stroke(.purple, lineWidth: 1))
+                                .frame(width: 44, height: 44)
+                        }
+                        .accessibilityLabel("I agree to the Terms of Service and Privacy Policy")
+                        .accessibilityValue(agreed ? "Selected" : "Not selected")
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 3) { agreementLinks }
+                            VStack(alignment: .leading, spacing: 4) { agreementLinks }
+                        }
+                        .font(.footnote)
+                    }
+                    PrimaryButton(title: submitting ? "Please wait…" : (registering ? "Sign up" : "Sign in")) { submit() }
+                    HStack(spacing: 4) {
+                        Text(registering ? "Have an account?" : "Don’t have an account?")
+                        Button {
+                            focused = nil
+                            registering.toggle()
+                            password = ""
+                            confirmation = ""
+                        } label: {
+                            Text(registering ? "Sign in" : "Sign up")
+                                .underline().bold().frame(minHeight: 44)
+                        }
+                    }
+                    .font(.subheadline).frame(maxWidth: .infinity)
+                }
+                .padding(.horizontal, 26).padding(.bottom, 20)
+                .disabled(submitting)
+            }
+            .scrollDismissesKeyboard(.interactively)
+        }
+        .sheet(item: $agreement) { item in
+            NavigationStack {
+                LegalView(agreement: item)
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { agreement = nil } } }
+            }
+        }
+    }
+
+    @ViewBuilder private var agreementLinks: some View {
+        Text("I agree to the")
+        Button { agreement = .terms } label: { Text("Terms of Service").underline() }
+        Text("and")
+        Button { agreement = .privacy } label: { Text("Privacy Policy").underline() }
+    }
+
+    private static func validEmail(_ email: String) -> Bool {
+        let pattern = #"^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+([.][A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?([.][A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$"#
+        guard email.utf8.count <= 254, let separator = email.firstIndex(of: "@"),
+              email[..<separator].utf8.count <= 64 else { return false }
+        return email.range(of: pattern, options: .regularExpression) == email.startIndex..<email.endIndex
+    }
+
+    private func submit() {
+        guard !submitting else { return }
+        let address = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard Self.validEmail(address) else {
+            model.alert("Enter a valid email address.")
+            return
+        }
+        guard !password.isEmpty else { model.alert("Enter your password."); return }
+        if registering && !password.utf8.elementsEqual(confirmation.utf8) {
+            model.alert("Your passwords do not match.")
+            return
+        }
+        guard agreed else {
+            model.alert("Agree to the Terms of Service and Privacy Policy to continue.")
+            return
+        }
+        focused = nil
+        submitting = true
+        email = address
+        let enteredPassword = password
+        if registering {
+            model.perform {
+                defer { submitting = false }
+                try await model.signUp(email: address, password: enteredPassword)
+            }
+            return
+        }
+        model.perform {
+            do {
+                try await model.signIn(email: address, password: enteredPassword)
+                submitting = false
+            } catch SignInError.registrationAvailable {
+                model.notice("Use these details to sign up?", "") {
+                    confirmRegistration(email: address, initial: enteredPassword)
+                }
+            } catch {
+                submitting = false
+                throw error
+            }
+        }
+    }
+
+    private func confirmRegistration(email: String, initial: String) {
+        model.confirmPasswords(initial: initial) { chosen, repeated in
+            guard !chosen.isEmpty, chosen.utf8.elementsEqual(repeated.utf8) else {
+                model.notice("Kili", chosen.isEmpty ? "Enter a password." : "Your passwords do not match.") {
+                    confirmRegistration(email: email, initial: chosen)
+                }
+                return
+            }
+            password = chosen
+            model.perform {
+                defer { submitting = false }
+                try await model.signUp(email: email, password: chosen)
+            }
+        }
+    }
+}
+
+private struct AccountFieldStyle: ViewModifier {
+    func body(content: Content) -> some View {
+        content.padding(.horizontal, 16).frame(minHeight: 52)
+            .background(.white, in: RoundedRectangle(cornerRadius: 15))
+            .overlay(RoundedRectangle(cornerRadius: 15).stroke(.black.opacity(0.08)))
+    }
+}
+
+private enum SettingsDestination: String, CaseIterable, Identifiable {
+    case blocked = "Blocked accounts", privacy = "Privacy Policy", terms = "Terms of Service",
+         contact = "Contact Us", guidelines = "Community Guidelines", deletion = "Delete account"
+    var id: Self { self }
+    var icon: String {
+        switch self {
+        case .blocked: return "Blocked"
+        case .privacy: return "Privacy"
+        case .terms, .guidelines: return "Document"
+        case .contact: return "Contact"
+        case .deletion: return "DeletePink"
+        }
+    }
+}
+
+struct SettingsView: View {
+    @EnvironmentObject private var model: KiliModel
+    @State private var selection: SettingsDestination?
+    @State private var confirmDelete = false
+    @State private var confirmLogout = false
+    @State private var working = false
+
+    var body: some View {
+        ZStack {
+            Backdrop()
+            ScrollView {
+                VStack(spacing: 12) {
+                    ForEach(SettingsDestination.allCases) { item in
+                        Button {
+                            if item == .deletion {
+                                if model.requireAccount() { confirmDelete = true }
+                            } else { selection = item }
+                        } label: {
+                            HStack(spacing: 16) {
+                                AssetIcon(item.icon, size: 22)
+                                Text(item.rawValue)
+                                Spacer()
+                            }
+                            .foregroundStyle(item == .deletion ? Color.pink : Color.primary)
+                            .padding(.horizontal, 18).frame(minHeight: 55)
+                            .background(.white, in: RoundedRectangle(cornerRadius: 18))
+                        }
+                    }
+                    if model.userID != nil {
+                        Button("Sign out") { confirmLogout = true }
+                            .frame(maxWidth: .infinity, minHeight: 44).padding(.top, 12)
+                    }
+                }
+                .buttonStyle(.plain).padding(18)
+            }
+        }
+        .navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
+        .disabled(working)
+        .alert("Delete your Kili account?", isPresented: $confirmDelete) {
+            Button("Cancel", role: .cancel) {}
+            Button("Delete account", role: .destructive) { accountAction(delete: true) }
+        } message: {
+            Text("Your profile, posts, messages and coin balance will be permanently removed.")
+        }
+        .alert("Sign out of Kili?", isPresented: $confirmLogout) {
+            Button("Cancel", role: .cancel) {}
+            Button("Sign out") { accountAction(delete: false) }
+        }
+        .navigationDestination(item: $selection) { item in
+            switch item {
+            case .blocked: BlockedListView()
+            case .privacy: LegalView(agreement: .privacy)
+            case .terms: LegalView(agreement: .terms)
+            case .contact: SupportView()
+            case .guidelines: CommunityGuidelinesView()
+            case .deletion: EmptyView()
+            }
+        }
+    }
+
+    private func accountAction(delete: Bool) {
+        guard !working else { return }
+        working = true
+        model.perform {
+            defer { working = false }
+            if delete { try await model.deleteAccount() }
+            else { try await model.signOut() }
+        }
+    }
+}
+
+private struct SupportView: View {
+    @EnvironmentObject private var model: KiliModel
+    @State private var message = ""
+    @State private var submitting = false
+
+    var body: some View {
+        ZStack {
+            Backdrop()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    Text("Your message").font(.headline)
+                    TextField("How can we help?", text: $message, axis: .vertical)
+                        .lineLimit(5...12).padding(14)
+                        .background(.white, in: RoundedRectangle(cornerRadius: 15))
+                    PrimaryButton(title: submitting ? "Sending…" : "Send message") {
+                        guard model.requireAccount(), !submitting else { return }
+                        let body = message.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !body.isEmpty else { model.alert("Enter a message for support."); return }
+                        submitting = true
+                        model.perform {
+                            defer { submitting = false }
+                            try await model.submitSupport(body)
+                            message = ""
+                            model.notice("Message received", "Your support request has been recorded.")
+                        }
+                    }
+                    .disabled(submitting)
+                }.padding(20)
+            }
+        }
+        .navigationTitle("Contact Us").navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct CommunityGuidelinesView: View {
+    var body: some View {
+        ZStack {
+            Backdrop()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    Text("Share work you can publish").font(.title3.bold())
+                    Text("Post your own videos or work you have permission to use. Respect people who choose to keep forwarding and downloads off.")
+                    Text("Respect the people behind each post").font(.title3.bold())
+                    Text("Keep comments, messages and calls free from harassment, threats, impersonation and sexual exploitation.")
+                    Text("Speak up when something is wrong").font(.title3.bold())
+                    Text("Use Report on the relevant post, comment, profile or message. Use Block to stop contact from an account.")
+                }.padding(20).background(.white, in: RoundedRectangle(cornerRadius: 18)).padding(18)
+            }
+        }
+        .navigationTitle("Community Guidelines").navigationBarTitleDisplayMode(.inline)
+    }
+}
+

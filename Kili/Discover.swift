@@ -1,0 +1,759 @@
+import AVKit
+import PhotosUI
+import SwiftUI
+
+private let feedTopics = ["For You", "Lifestyle", "Inspiration", "Wellness"]
+private let violet = Color(red: 0.41, green: 0.28, blue: 0.96)
+private let roseBlue = LinearGradient(colors: [.cyan, violet, .pink], startPoint: .leading, endPoint: .trailing)
+
+struct DiscoverView: View {
+    @EnvironmentObject private var model: KiliModel
+    @State private var topic = "For You"
+    @State private var selected: UUID?
+    @State private var searching = false
+    @State private var composing = false
+    @State private var refreshing = false
+
+    private var eligible: [Clip] { model.videos.filter { topic == "For You" || $0.category == topic } }
+    private var current: Clip? { eligible.first { $0.id == selected } ?? eligible.first }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 5) {
+                Text("Kili").font(.system(size: 29, weight: .heavy, design: .rounded).italic())
+                    .foregroundStyle(roseBlue).accessibilityAddTraits(.isHeader)
+                Spacer()
+                feedButton("Search", label: "Search", size: 22) { searching = true }
+                feedButton("Create", label: "Create post", size: 53) {
+                    if model.requireAccount() { composing = true }
+                }
+            }
+            .padding(.horizontal, 19)
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    ForEach(feedTopics, id: \.self) { item in
+                        Button(item) {
+                            topic = item
+                            selected = eligible.first?.id
+                        }
+                        .font(.subheadline.weight(.medium)).foregroundStyle(topic == item ? .white : .secondary)
+                        .padding(.horizontal, 16).padding(.vertical, 8)
+                        .background(topic == item ? violet : Color.white.opacity(0.83), in: Capsule())
+                        .frame(minHeight: 44)
+                        .accessibilityAddTraits(topic == item ? [.isSelected] : [])
+                    }
+                }.padding(.horizontal, 19)
+            }.scrollIndicators(.hidden)
+            if let clip = current {
+                FilmCard(clip: clip, obscured: searching || composing)
+                    .id(clip.id)
+                    .padding(.horizontal, 18).padding(.bottom, 9)
+                    .simultaneousGesture(DragGesture(minimumDistance: 22).onEnded { drag in
+                        let dy = drag.translation.height
+                        guard abs(dy) > 1.6 * abs(drag.translation.width) else { return }
+                        if dy < -45 { move(1) }
+                        else if dy > 120 { reload() }
+                        else if dy > 45 { move(-1) }
+                    })
+                    .accessibilityAction(named: "Next video") { move(1) }
+                    .accessibilityAction(named: "Previous video") { move(-1) }
+                    .accessibilityAction(named: "Refresh videos") { reload() }
+            } else {
+                ScrollView {
+                    Text("No videos in this channel yet.").foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity).padding(.vertical, 110)
+                }.refreshable { await refresh() }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background { Backdrop() }
+        .overlay(alignment: .top) { if refreshing { ProgressView().padding(8).background(.regularMaterial, in: Capsule()) } }
+        .navigationDestination(isPresented: $searching) { DiscoverSearch() }
+        .navigationDestination(isPresented: $composing) { PublishShortFilm() }
+        .toolbar(.hidden, for: .navigationBar)
+    }
+
+    private func move(_ delta: Int) {
+        guard !eligible.isEmpty, let id = current?.id, let index = eligible.firstIndex(where: { $0.id == id }) else { return }
+        selected = eligible[(index + delta + eligible.count) % eligible.count].id
+    }
+    private func reload() { Task { await refresh() } }
+    private func refresh() async {
+        guard !refreshing else { return }
+        refreshing = true
+        defer { refreshing = false }
+        do {
+            try await model.refresh()
+            move(1)
+        } catch { if !Task.isCancelled { model.alert(error.localizedDescription) } }
+    }
+}
+
+enum GridMode { case saved, mine, publicPosts }
+
+struct VideoGrid: View {
+    @EnvironmentObject private var model: KiliModel
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let clips: [Clip]
+    let mode: GridMode
+    @State private var deleting: Clip?
+
+    var body: some View {
+        if clips.isEmpty {
+            Text(mode == .saved ? "Your saved videos will appear here." : "No posts yet.")
+                .font(.subheadline).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 42)
+        } else {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: typeSize.isAccessibilitySize ? 1 : 2), spacing: 4) {
+                ForEach(clips, id: \.id) { clip in
+                    ZStack(alignment: .topTrailing) {
+                        NavigationLink {
+                            ClipDetail(id: clip.id)
+                        } label: {
+                            Color.black.aspectRatio(0.78, contentMode: .fit)
+                                .overlay { ClipCover(clip: clip) }
+                                .overlay { AssetIcon("GridPlay", size: 37) }
+                                .overlay(alignment: .bottomLeading) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(model.person(clip.author)?.name ?? "Creator").font(.caption.weight(.semibold))
+                                        Text(clip.caption).font(.caption2).lineLimit(2)
+                                    }.foregroundStyle(.white).padding(9).frame(maxWidth: .infinity, alignment: .leading)
+                                        .background(LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .top, endPoint: .bottom))
+                                }.clipShape(RoundedRectangle(cornerRadius: 12))
+                        }.buttonStyle(.plain).accessibilityLabel("Play \(clip.caption)")
+                        if mode != .publicPosts {
+                            feedButton("Remove", label: mode == .saved ? "Remove from Saved" : "Delete post", size: 26) {
+                                if mode == .saved { model.perform { try await model.toggleSave(clip) } }
+                                else { deleting = clip }
+                            }
+                        }
+                    }
+                }
+            }
+            .confirmationDialog("Delete this post?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { clip in
+                Button("Delete post", role: .destructive) { model.perform { try await model.deleteVideo(clip) } }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in Text("This removes the video from Kili and cannot be undone.") }
+        }
+    }
+}
+
+struct ClipDetail: View {
+    @EnvironmentObject private var model: KiliModel
+    @Environment(\.dismiss) private var dismiss
+    let id: UUID
+    var body: some View {
+        Group {
+            if let clip = model.videos.first(where: { $0.id == id }) {
+                FilmCard(clip: clip, obscured: false).padding(.horizontal, 15).padding(.bottom, 8)
+            } else {
+                Color.clear.onAppear {
+                    dismiss()
+                    model.alert("This post is no longer available.")
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { Backdrop() }
+        .navigationTitle("Video").navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+    }
+}
+
+private struct ClipCover: View {
+    @EnvironmentObject private var model: KiliModel
+    let clip: Clip
+    @State private var picture: UIImage?
+    var body: some View {
+        GeometryReader { proxy in
+            Group {
+                if let picture {
+                    Image(uiImage: picture).resizable().scaledToFill()
+                } else { Color.black.opacity(0.15) }
+            }.frame(width: proxy.size.width, height: proxy.size.height).clipped()
+        }
+        .task(id: clip.id) {
+            picture = nil
+            if let key = clip.bundle {
+                picture = UIImage(named: key + ".jpg")
+                return
+            }
+            guard let path = clip.cover else { return }
+            do {
+                let url = try await model.imageURL(path)
+                let (data, response) = try await URLSession.shared.data(from: url)
+                guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                      let image = UIImage(data: data) else {
+                    throw KiliFailure("The video cover could not be loaded. Reopen the post to try again.")
+                }
+                try Task.checkCancellation()
+                picture = image
+            }
+            catch { if !Task.isCancelled { model.alert(error.localizedDescription) } }
+        }
+    }
+}
+
+private enum FilmSheet: String, Identifiable {
+    case comments, recipients, report
+    var id: String { rawValue }
+}
+
+private struct FilmCard: View {
+    @EnvironmentObject private var model: KiliModel
+    @Environment(\.scenePhase) private var scenePhase
+    @StateObject private var playback = ShortFilmPlayback()
+    let clip: Clip
+    let obscured: Bool
+    @State private var sheet: FilmSheet?
+    @State private var actions = false
+    @State private var blocking = false
+    @State private var posting = false
+    @State private var reference: UUID?
+    @State private var revision = 0
+    @State private var failed = false
+    @State private var returnPosition = 0.0
+    @State private var resumeOnReturn = true
+    @AppStorage("Kili.VideoMuted") private var prefersMuted = false
+    @State private var quickText = ""
+    @State private var quickCommentID = UUID()
+    @FocusState private var typing: Bool
+
+    private var creator: Person? { model.person(clip.author) }
+    private var likedBy: [Reaction] { model.likes.filter { $0.video == clip.id } }
+    private var liked: Bool { likedBy.contains { $0.actor == model.userID } }
+    private var saved: Bool { model.bookmarks.contains { $0.video == clip.id && $0.actor == model.userID } }
+    private var following: Bool { model.follows.contains { $0.actor == model.userID && $0.person == clip.author } }
+    private var discussion: [Remark] { model.comments.filter { $0.video == clip.id } }
+    private var canPlay: Bool { scenePhase == .active && !obscured && sheet == nil && !actions && !blocking && !typing && reference == nil }
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack {
+                Color.black
+                ClipCover(clip: clip)
+                if playback.ready { ShortFilmSurface(player: playback.player).allowsHitTesting(false) }
+                LinearGradient(stops: [.init(color: .clear, location: 0.36), .init(color: .black.opacity(0.12), location: 0.57), .init(color: .black.opacity(0.8), location: 1)], startPoint: .top, endPoint: .bottom)
+                    .allowsHitTesting(false)
+                Button {
+                    if failed { revision += 1 } else { playback.toggle() }
+                } label: {
+                    Color.clear.contentShape(Rectangle())
+                        .overlay {
+                            if !playback.playing && !typing { AssetIcon("Play", size: 43) }
+                        }
+                }.buttonStyle(.plain).accessibilityLabel(failed ? "Retry playback" : playback.playing ? "Pause video" : "Play video")
+                VStack {
+                    Spacer(minLength: 0)
+                    if proxy.size.height > 300 || !typing { metadata }
+                    transport
+                    quickComposer
+                }.padding(12)
+                VStack(alignment: .trailing) {
+                    Spacer(minLength: 0)
+                    rail
+                    Spacer(minLength: 0)
+                }.padding(.trailing, 9).padding(.bottom, proxy.size.height * 0.18)
+                    .frame(maxWidth: .infinity, alignment: .trailing).allowsHitTesting(!typing)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 20))
+        }
+        .task(id: "\(clip.id)-\(revision)") {
+            failed = false
+            do {
+                let url = try await model.mediaURL(clip)
+                try Task.checkCancellation()
+                playback.muted = prefersMuted
+                playback.load(url, autoplay: resumeOnReturn, startingAt: returnPosition) { message in
+                    failed = true
+                    model.alert(message)
+                }
+                playback.setVisible(canPlay)
+            } catch { if !Task.isCancelled { failed = true; model.alert(error.localizedDescription) } }
+        }
+        .onChange(of: canPlay) { _, allowed in playback.setVisible(allowed) }
+        .onChange(of: prefersMuted) { _, muted in playback.muted = muted }
+        .onChange(of: quickText) { _, _ in quickCommentID = UUID() }
+        .onDisappear {
+            if playback.ready {
+                returnPosition = playback.elapsed
+                resumeOnReturn = playback.wantsPlayback
+            }
+            playback.clear()
+        }
+        .sheet(item: $sheet) { item in
+            switch item {
+            case .comments: CommentSheet(clip: clip)
+            case .recipients: ForwardSheet(clip: clip)
+            case .report: ReportSheet(kind: "Video", subject: clip.id)
+            }
+        }
+        .navigationDestination(item: $reference) { PersonView(id: $0) }
+        .confirmationDialog("Post options", isPresented: $actions, titleVisibility: .visible) {
+            Button(saved ? "Remove from Saved" : "Save") {
+                if model.requireAccount() { model.perform { try await model.toggleSave(clip) } }
+            }
+            if clip.shareable {
+                Button("Download video") {
+                    model.perform {
+                        guard let actual = model.videos.first(where: { $0.id == clip.id && $0.shareable }) else { throw KiliFailure("Downloads are turned off for this post.") }
+                        let url = try await model.mediaURL(actual)
+                        try await saveFilmToPhotos(from: url)
+                        model.notice("Video saved", "Find this video in Photos.")
+                    }
+                }
+            }
+            if clip.author != model.userID {
+                Button("Report") { if model.requireAccount() { sheet = .report } }
+                Button("Block creator", role: .destructive) { if model.requireAccount() { blocking = true } }
+            }
+            Button("Close", role: .cancel) {}
+        }
+        .confirmationDialog("Block this creator?", isPresented: $blocking, titleVisibility: .visible) {
+            Button("Block", role: .destructive) { model.perform { try await model.block(clip.author) } }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    private var metadata: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Button { reference = clip.author } label: {
+                    HStack(spacing: 7) {
+                        PersonAvatar(person: creator, size: 38)
+                        VStack(alignment: .leading) {
+                            Text(creator?.name ?? "Creator").font(.subheadline.bold())
+                            Text(clip.created_at, style: .relative).font(.caption2)
+                        }
+                    }
+                }.buttonStyle(.plain)
+                Spacer()
+                if clip.author != model.userID {
+                    Button(following ? "Following" : "+ Follow") {
+                        if model.requireAccount() { model.perform { try await model.toggleFollow(clip.author) } }
+                    }.font(.caption.weight(.semibold)).padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(following ? Color.white.opacity(0.32) : violet, in: Capsule()).frame(minHeight: 44)
+                }
+            }
+            if !clip.caption.isEmpty { Text(clip.caption).font(.callout).lineLimit(3) }
+            if let first = likedBy.first, let person = model.person(first.actor) {
+                HStack(spacing: 6) {
+                    PersonAvatar(person: person, size: 20)
+                    Text(likedBy.count == 1 ? "Liked by \(person.name)" : "Liked by \(person.name) and \(likedBy.count - 1) more")
+                        .font(.caption).lineLimit(1)
+                }
+            }
+        }.foregroundStyle(.white).frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var rail: some View {
+        VStack(spacing: 2) {
+            railAction(liked ? "Liked" : "Like", label: liked ? "Unlike" : "Like", count: likedBy.count) {
+                if model.requireAccount() { model.perform { try await model.toggleLike(clip) } }
+            }
+            railAction("Comment", label: "Comments", count: discussion.count) { sheet = .comments }
+            if clip.shareable {
+                railAction("Forward", label: "Forward to a friend", count: clip.share_count) {
+                    if model.requireAccount() { sheet = .recipients }
+                }
+            }
+            railAction("Info", label: "Post options", count: nil) { actions = true }
+        }.foregroundStyle(.white)
+    }
+    private var transport: some View {
+        HStack(spacing: 6) {
+            feedButton(prefersMuted ? "Mute" : "Sound", label: prefersMuted ? "Unmute" : "Mute", size: 18) { prefersMuted.toggle() }
+            Slider(value: Binding(get: { min(playback.elapsed, max(1, playback.duration)) }, set: playback.seek), in: 0...max(1, playback.duration))
+                .tint(.white).disabled(!playback.ready).accessibilityLabel("Playback position")
+            Text("\(stamp(playback.elapsed))/\(stamp(playback.duration))").font(.caption2.monospacedDigit()).foregroundStyle(.white)
+        }
+    }
+    private var quickComposer: some View {
+        HStack(spacing: 6) {
+            AssetIcon("Paper", size: 20)
+            TextField("", text: $quickText, prompt: Text("Say something…").foregroundColor(.white.opacity(0.85)))
+                .font(.subheadline).foregroundStyle(.white).focused($typing).submitLabel(.send).onSubmit(postComment)
+            feedButton("SendArrow", label: "Send comment", size: 34, action: postComment).disabled(posting)
+        }.padding(.leading, 12).padding(.trailing, 2).background(.white.opacity(0.32), in: Capsule())
+    }
+    private func postComment() {
+        guard !posting, model.requireAccount() else { return }
+        guard let text = validatedComment(quickText, model: model) else { return }
+        posting = true
+        let original = quickText
+        let id = quickCommentID
+        model.perform {
+            defer { posting = false }
+            try await model.comment(text, on: clip.id, id: id)
+            if quickText == original { quickText = "" }
+            typing = false
+        }
+    }
+    private func stamp(_ seconds: Double) -> String {
+        let value = Int(seconds)
+        return String(format: "%02d:%02d", value / 60, value % 60)
+    }
+}
+
+@MainActor
+private func validatedComment(_ draft: String, model: KiliModel) -> String? {
+    let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !text.isEmpty else { model.alert("Enter a comment first."); return nil }
+    guard text.unicodeScalars.count <= 2000 else {
+        model.alert("Use 2,000 characters or fewer for a comment.")
+        return nil
+    }
+    return text
+}
+
+@MainActor
+private func railAction(_ art: String, label: String, count: Int?, action: @escaping () -> Void) -> some View {
+    Button(action: action) {
+        VStack(spacing: 1) {
+            AssetIcon(art, size: 36)
+            if let count { Text(count.formatted(.number.notation(.compactName))).font(.caption2.monospacedDigit()) }
+        }.frame(minWidth: 44, minHeight: 44)
+    }.buttonStyle(.plain).accessibilityLabel(count.map { "\(label), \($0)" } ?? label)
+}
+
+@MainActor
+private func feedButton(_ art: String, label: String, size: CGFloat, action: @escaping () -> Void) -> some View {
+    Button(action: action) {
+        Image(art).resizable().scaledToFit().frame(width: size, height: min(size, 35)).frame(minWidth: 44, minHeight: 44)
+    }.buttonStyle(.plain).accessibilityLabel(label)
+}
+
+
+private struct DiscoverSearch: View {
+    @EnvironmentObject private var model: KiliModel
+    @State private var query = ""
+    @FocusState private var focused: Bool
+    private var normalized: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var results: [Clip] {
+        model.videos.filter {
+            $0.caption.localizedCaseInsensitiveContains(normalized) ||
+            (model.person($0.author)?.name.localizedCaseInsensitiveContains(normalized) ?? false)
+        }
+    }
+    private var people: [Person] {
+        model.profiles.filter { person in
+            person.name.localizedCaseInsensitiveContains(normalized) &&
+                !model.blocks.contains { $0.actor == model.userID && $0.person == person.id }
+        }
+    }
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack {
+                    AssetIcon("Search", size: 19)
+                    TextField("Search posts and people", text: $query).focused($focused).submitLabel(.search)
+                }.padding(12).background(.white, in: Capsule())
+                if !normalized.isEmpty {
+                    if !people.isEmpty {
+                        Text("People").font(.headline)
+                        ForEach(people, id: \.id) { person in
+                            NavigationLink { PersonView(id: person.id) } label: {
+                                HStack {
+                                    PersonAvatar(person: person, size: 44)
+                                    VStack(alignment: .leading) {
+                                        Text(person.name).font(.headline)
+                                        Text(person.bio).font(.caption).lineLimit(1)
+                                    }
+                                    Spacer()
+                                }.padding(10).background(.white, in: RoundedRectangle(cornerRadius: 16))
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                    if !results.isEmpty {
+                        Text("Posts").font(.headline)
+                        VideoGrid(clips: results, mode: .publicPosts)
+                    }
+                    if people.isEmpty && results.isEmpty {
+                        Text("No matches for “\(normalized)”.").foregroundStyle(.secondary)
+                    }
+                }
+            }.padding()
+        }.background { Backdrop() }.navigationTitle("Search").navigationBarTitleDisplayMode(.inline)
+            .toolbar(.visible, for: .navigationBar)
+            .onAppear { if query.isEmpty { focused = true } }
+    }
+}
+
+private struct CommentSheet: View {
+    @EnvironmentObject private var model: KiliModel
+    @Environment(\.dismiss) private var dismiss
+    let clip: Clip
+    @State private var text = ""
+    @State private var commentID = UUID()
+    @State private var submitting = false
+    @State private var reported: UUID?
+    private var rows: [Remark] { model.comments.filter { $0.video == clip.id }.sorted { $0.created_at < $1.created_at } }
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 8) {
+                ScrollView {
+                    LazyVStack(spacing: 9) {
+                        if rows.isEmpty { Text("Be the first to comment.").foregroundStyle(.secondary).padding(.vertical, 28) }
+                        ForEach(rows, id: \.id) { row in
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack {
+                                    NavigationLink {
+                                        PersonView(id: row.actor)
+                                    } label: {
+                                        HStack {
+                                            PersonAvatar(person: model.person(row.actor), size: 34)
+                                            VStack(alignment: .leading) {
+                                                Text(model.person(row.actor)?.name ?? "Creator").font(.subheadline.bold())
+                                                Text(row.created_at, style: .time).font(.caption2).foregroundStyle(.secondary)
+                                            }
+                                        }
+                                    }.buttonStyle(.plain)
+                                    Spacer()
+                                    Menu {
+                                        if row.actor == model.userID {
+                                            Button("Delete comment", role: .destructive) { model.perform { try await model.deleteComment(row.id) } }
+                                        } else {
+                                            Button("Report comment") { if model.requireAccount() { reported = row.id } }
+                                        }
+                                    } label: { AssetIcon("CommentInfo", size: 16).frame(width: 44, height: 44) }
+                                    .accessibilityLabel("Comment options")
+                                }
+                                Text(row.body).font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
+                            }.padding(12).background(.white, in: RoundedRectangle(cornerRadius: 15))
+                        }
+                    }.padding(.horizontal, 16)
+                }
+                HStack {
+                    TextField("Add a comment…", text: $text, axis: .vertical).lineLimit(1...4)
+                    Button("Send", action: submit).font(.subheadline.bold()).foregroundStyle(.white)
+                        .padding(.horizontal, 16).padding(.vertical, 7).background(violet, in: Capsule()).disabled(submitting)
+                }.padding(10).background(.white, in: RoundedRectangle(cornerRadius: 16)).padding(.horizontal, 14)
+            }.background { Backdrop() }
+            .navigationTitle("Comments").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+            .navigationDestination(item: $reported) { id in ReportSheet(kind: "Comment", subject: id) }
+        }.presentationDetents([.fraction(0.52), .large]).presentationDragIndicator(.visible)
+            .onChange(of: text) { _, _ in commentID = UUID() }
+    }
+    private func submit() {
+        guard !submitting, model.requireAccount() else { return }
+        guard let content = validatedComment(text, model: model) else { return }
+        submitting = true
+        let draft = text
+        let id = commentID
+        model.perform {
+            defer { submitting = false }
+            try await model.comment(content, on: clip.id, id: id)
+            if text == draft { text = "" }
+        }
+    }
+}
+
+private struct ForwardSheet: View {
+    @EnvironmentObject private var model: KiliModel
+    @Environment(\.dismiss) private var dismiss
+    let clip: Clip
+    @State private var sent: Set<UUID> = []
+    @State private var sending: Set<UUID> = []
+    @State private var messageIDs: [UUID: UUID] = [:]
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVStack(spacing: 8) {
+                    if model.friends.isEmpty { Text("Follow each other to share videos in Messages.").font(.subheadline).foregroundStyle(.secondary).padding(22) }
+                    ForEach(model.friends, id: \.id) { friend in
+                        HStack {
+                            PersonAvatar(person: friend, size: 46)
+                            Text(friend.name).font(.subheadline.weight(.medium))
+                            Spacer()
+                            if sent.contains(friend.id) { Text("Sent").font(.caption.bold()).foregroundStyle(violet) }
+                            else {
+                                feedButton("ShareTo", label: "Send to \(friend.name)", size: 44) { forward(to: friend.id) }
+                                    .disabled(sending.contains(friend.id))
+                            }
+                        }.padding(10).background(.white.opacity(0.85), in: RoundedRectangle(cornerRadius: 16))
+                    }
+                }.padding()
+            }.background { Backdrop() }
+            .navigationTitle("Send to a friend").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+        }.presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+    }
+    private func forward(to friend: UUID) {
+        guard !sending.contains(friend) && !sent.contains(friend) else { return }
+        sending.insert(friend)
+        let id = messageIDs[friend] ?? UUID()
+        messageIDs[friend] = id
+        model.perform {
+            defer { sending.remove(friend) }
+            guard model.videos.contains(where: { $0.id == clip.id && $0.shareable }) else { throw KiliFailure("Sharing is turned off for this post.") }
+            try await model.send(to: friend, text: "", video: clip.id, id: id)
+            sent.insert(friend)
+        }
+    }
+}
+
+struct ReportSheet: View {
+    @EnvironmentObject private var model: KiliModel
+    @Environment(\.dismiss) private var dismiss
+    let kind: String
+    let subject: UUID
+    @State private var reason = ""
+    @State private var details = ""
+    @State private var sending = false
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Text("Report \(kind.lowercased())").font(.title2.bold())
+                    Spacer()
+                    Button("Close") { dismiss() }
+                }
+                ForEach(["Spam", "Harassment", "Harmful content", "Other"], id: \.self) { item in
+                    Button {
+                        reason = item
+                    } label: {
+                        HStack {
+                            Text(item)
+                            Spacer()
+                            Circle().fill(item == reason ? violet : Color.clear)
+                                .overlay(Circle().stroke(violet.opacity(0.55))).frame(width: 17, height: 17)
+                        }.padding(13).background(.white, in: RoundedRectangle(cornerRadius: 15))
+                    }.buttonStyle(.plain)
+                }
+                TextField("Additional details (optional)", text: $details, axis: .vertical).lineLimit(2...5).padding(13)
+                    .background(.white, in: RoundedRectangle(cornerRadius: 15))
+                PrimaryButton(title: "Submit report") {
+                    guard !sending else { return }
+                    guard !reason.isEmpty else { model.alert("Choose a reason for the report."); return }
+                    let content = details.isEmpty ? reason : "\(reason) — \(details)"
+                    guard content.unicodeScalars.count <= 1000 else { model.alert("Use 1,000 characters or fewer for the report."); return }
+                    sending = true
+                    model.perform {
+                        defer { sending = false }
+                        try await model.report(kind, subject: subject, reason: content)
+                        model.notice("Report received", "Your report has been submitted.") { dismiss() }
+                    }
+                }.disabled(sending)
+            }.padding(20)
+        }.background { Backdrop() }.presentationDragIndicator(.visible)
+    }
+}
+
+private struct PublishShortFilm: View {
+    @EnvironmentObject private var model: KiliModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var pick: PhotosPickerItem?
+    @State private var file: PickedShortFilm?
+    @State private var cover: Data?
+    @State private var caption = ""
+    @State private var category = "Lifestyle"
+    @State private var shareable = true
+    @State private var choosing = false
+    @State private var uploading = false
+    @State private var postID = UUID()
+    @State private var showingPreview = false
+    @StateObject private var draftFiles = DraftFilmFiles()
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 18) {
+                VStack(spacing: 14) {
+                    if let cover, let picture = UIImage(data: cover) {
+                        Button { showingPreview = true } label: {
+                            Image(uiImage: picture).resizable().scaledToFit().frame(maxHeight: 220)
+                                .overlay { AssetIcon("Play", size: 42) }
+                        }.accessibilityLabel("Preview video")
+                    } else {
+                        Image("UploadArt").resizable().scaledToFit().frame(width: 128, height: 94)
+                        Text("Choose a video to share.").font(.caption).foregroundStyle(.secondary)
+                    }
+                    PhotosPicker(selection: $pick, matching: .videos, preferredItemEncoding: .compatible) {
+                        Text(file == nil ? "+  Choose video" : "Replace video").font(.subheadline.weight(.medium))
+                            .padding(.vertical, 9).padding(.horizontal, 22).overlay(Capsule().stroke(.secondary.opacity(0.6)))
+                    }.buttonStyle(.plain)
+                    if choosing { ProgressView() }
+                }.frame(maxWidth: .infinity).frame(minHeight: 252).padding(16)
+                    .background(.white, in: RoundedRectangle(cornerRadius: 15))
+                TextField("Add a caption…", text: $caption, axis: .vertical).lineLimit(3...9)
+                    .frame(maxWidth: .infinity, minHeight: 80, alignment: .topLeading)
+                    .padding(14).background(.white, in: RoundedRectangle(cornerRadius: 15))
+                HStack {
+                    Text("Channel")
+                    Spacer()
+                    Picker("Channel", selection: $category) {
+                        ForEach(Array(feedTopics.dropFirst()), id: \.self) { Text($0) }
+                    }.tint(violet)
+                }
+                HStack(spacing: 12) {
+                    Text("Allow forwarding and downloads").font(.subheadline)
+                    Spacer()
+                    Picker("Allow forwarding and downloads", selection: $shareable) {
+                        Text("Yes").tag(true)
+                        Text("No").tag(false)
+                    }.pickerStyle(.segmented).frame(width: 100)
+                }
+                PrimaryButton(title: uploading ? "Posting…" : "Post", action: publish)
+            }.padding(.horizontal, 19).padding(.vertical, 18).disabled(uploading)
+        }
+        .background { Backdrop() }
+        .navigationTitle("Create post").navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+        .navigationBarBackButtonHidden(uploading)
+        .task(id: pick) {
+            guard let selected = pick else { return }
+            choosing = true
+            var incoming: URL?
+            do {
+                guard let movie = try await selected.loadTransferable(type: PickedShortFilm.self) else { throw KiliFailure("This video could not be imported.") }
+                incoming = movie.url
+                let image = try await movie.cover()
+                try Task.checkCancellation()
+                guard pick == selected else { throw CancellationError() }
+                draftFiles.replace(with: movie.url)
+                file = movie
+                cover = image
+                postID = UUID()
+                incoming = nil
+            } catch { if !Task.isCancelled { model.alert(error.localizedDescription) } }
+            if let incoming { try? FileManager.default.removeItem(at: incoming) }
+            if pick == selected {
+                choosing = false
+                pick = nil
+            }
+        }
+        .sheet(isPresented: $showingPreview) {
+            if let url = file?.url { ImportPreview(url: url) }
+        }
+    }
+    private func publish() {
+        guard !uploading && !choosing else { return }
+        guard let file, let cover else { model.alert("Choose a video first."); return }
+        guard caption.unicodeScalars.count <= 3000 else { model.alert("Use 3,000 characters or fewer for the caption."); return }
+        guard model.requireAccount() else { return }
+        uploading = true
+        let retainedFiles = draftFiles
+        model.perform {
+            defer { uploading = false }
+            try await model.publish(file: file.url, cover: cover, caption: caption.trimmingCharacters(in: .whitespacesAndNewlines), category: category, shareable: shareable, id: postID)
+            retainedFiles.replace(with: nil)
+            dismiss()
+        }
+    }
+}
+
+private struct ImportPreview: View {
+    @EnvironmentObject private var model: KiliModel
+    @Environment(\.dismiss) private var dismiss
+    @StateObject private var playback = ShortFilmPlayback()
+    let url: URL
+    var body: some View {
+        NavigationStack {
+            VideoPlayer(player: playback.player)
+                .navigationTitle("Preview").navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+                .onAppear { playback.load(url, autoplay: true) { model.alert($0) } }
+                .onDisappear { playback.clear() }
+        }
+    }
+}
+
+
