@@ -49,7 +49,7 @@ Five Kili-managed publishing accounts cover café journals, painting, outdoor mo
 | --- | --- |
 | Product boards, SHA-256 `8ec886c9372d13ebc90667132a06ec6ff30f7449f82418736946ec0ba232c443` | Owner-supplied reference. The 26 phone compositions and three special boards define the artwork index. |
 | Slice archive, SHA-256 `a673a693ebcbf7efcec36b34bfe84711a2f999ffc853b8576e342a29a7b3af23` | Owner-supplied artwork. scripts/import_art.py maps archive families to 70 named image sets and the app icon. Control states reuse the original density variants. The welcome art and four topic icons use crops. Both AI screens use the complete robot illustration from export 128. Distribution rights for supplied third-party imagery should be confirmed by the owner. |
-| Stems, Table, Palette | Original Kili Studio animated films, rendered by scripts/make_films.py. The subjects are a three-stem arrangement, a linen table setting, and a three-color palette. Each has its own poster and a stable editorial post ID. The videos and posters ship in the app bundle. |
+| Stems, Table, Palette | Kili Studio created these three animated films. On December 7, 2026, the publisher was retired and its films and posters were removed from distribution. |
 
 scripts/generate_project.py is the configuration source for the checked-in Xcode project, shared scheme, Info.plist, and WebRTC package pin. Running the script only regenerates metadata. The Xcode project uses a file-system-synchronized Kili source group.
 

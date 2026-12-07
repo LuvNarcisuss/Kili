@@ -9,6 +9,7 @@ private let roseBlue = LinearGradient(colors: [.cyan, violet, .pink], startPoint
 struct DiscoverView: View {
     @EnvironmentObject private var model: KiliModel
     @State private var topic = "For You"
+    @State private var creatorProfile: UUID?
     @State private var searching = false
     @State private var composing = false
     @State private var refreshing = false
@@ -42,7 +43,7 @@ struct DiscoverView: View {
                 }.padding(.horizontal, 19)
             }.scrollIndicators(.hidden)
             if !eligible.isEmpty {
-                FilmPager(clips: eligible, obscured: searching || composing, refresh: reload)
+                FilmPager(clips: eligible, obscured: searching || composing || creatorProfile != nil, openProfile: { creatorProfile = $0 }, refresh: reload)
                     .id(topic)
                     .padding(.horizontal, 18).padding(.bottom, 9)
             } else {
@@ -55,6 +56,7 @@ struct DiscoverView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background { Backdrop() }
         .overlay(alignment: .top) { if refreshing { ProgressView().padding(8).background(.regularMaterial, in: Capsule()) } }
+        .navigationDestination(item: $creatorProfile) { PersonView(id: $0) }
         .navigationDestination(isPresented: $searching) { DiscoverSearch() }
         .navigationDestination(isPresented: $composing) { PublishShortFilm() }
         .toolbar(.hidden, for: .navigationBar)
@@ -74,6 +76,7 @@ struct DiscoverView: View {
 private struct FilmPager: View {
     let clips: [Clip]
     let obscured: Bool
+    let openProfile: (UUID) -> Void
     let refresh: () -> Void
 
     @State private var selection: UUID?
@@ -107,7 +110,7 @@ private struct FilmPager: View {
             ZStack {
                 ForEach(window) { clip in
                     let position = position(of: clip.id)
-                    FilmCard(clip: clip, obscured: obscured, active: position == 0)
+                    FilmCard(clip: clip, obscured: obscured, active: position == 0, openProfile: openProfile)
                         .frame(width: geometry.size.width, height: height)
                         .allowsHitTesting(position == 0 && transition == nil)
                         .accessibilityHidden(position != 0)
@@ -129,9 +132,12 @@ private struct FilmPager: View {
             .accessibilityAction(named: "Refresh videos") { refresh() }
         }
         .onAppear { if selection == nil { selection = clips.first?.id } }
-        .onChange(of: clips.map(\.id)) { _, ids in
+        .onChange(of: clips.map(\.id)) { previous, ids in
             resetDrag()
-            if !ids.contains(where: { $0 == selection }) { selection = ids.first }
+            guard let selection, !ids.contains(selection), let removed = previous.firstIndex(of: selection) else { return }
+            let available = Set(ids)
+            self.selection = previous.dropFirst(removed + 1).first(where: available.contains)
+                ?? previous.prefix(removed).last(where: available.contains) ?? ids.first
         }
         .onDisappear { resetDrag() }
     }
@@ -236,22 +242,28 @@ struct VideoGrid: View {
 }
 
 struct ClipDetail: View {
+    @State private var creatorProfile: UUID?
+    @State private var author: UUID?
     @EnvironmentObject private var model: KiliModel
     @Environment(\.dismiss) private var dismiss
     let id: UUID
     var body: some View {
         Group {
             if let clip = model.videos.first(where: { $0.id == id }) {
-                FilmCard(clip: clip, obscured: false).padding(.horizontal, 15).padding(.bottom, 8)
+                FilmCard(clip: clip, obscured: creatorProfile != nil, openProfile: { creatorProfile = $0 })
+                    .onAppear { author = clip.author }.padding(.horizontal, 15).padding(.bottom, 8)
             } else {
                 Color.clear.onAppear {
                     dismiss()
-                    model.alert("This post is no longer available.")
+                    if !model.reportedVideos.contains(id), !model.blocks.contains(where: { $0.person == author }) {
+                        model.alert("This post is no longer available.")
+                    }
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { Backdrop() }
+        .navigationDestination(item: $creatorProfile) { PersonView(id: $0) }
         .navigationTitle("Video").navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
     }
@@ -309,12 +321,12 @@ private struct FilmCard: View {
     let clip: Clip
     let obscured: Bool
     var active = true
+    let openProfile: (UUID) -> Void
     @State private var playbackError: String?
     @State private var sheet: FilmSheet?
     @State private var actions = false
     @State private var blocking = false
     @State private var posting = false
-    @State private var reference: UUID?
     @State private var revision = 0
     @State private var failed = false
     @State private var returnPosition = 0.0
@@ -330,7 +342,7 @@ private struct FilmCard: View {
     private var saved: Bool { model.bookmarks.contains { $0.video == clip.id && $0.actor == model.userID } }
     private var following: Bool { model.follows.contains { $0.actor == model.userID && $0.person == clip.author } }
     private var discussion: [Remark] { model.comments.filter { $0.video == clip.id } }
-    private var canPlay: Bool { active && scenePhase == .active && !obscured && sheet == nil && !actions && !blocking && !typing && reference == nil }
+    private var canPlay: Bool { active && scenePhase == .active && !obscured && sheet == nil && !actions && !blocking && !typing }
 
     var body: some View {
         GeometryReader { proxy in
@@ -399,7 +411,6 @@ private struct FilmCard: View {
             case .report: ReportSheet(kind: "Video", subject: clip.id)
             }
         }
-        .navigationDestination(item: $reference) { PersonView(id: $0) }
         .confirmationDialog("Post options", isPresented: $actions, titleVisibility: .visible) {
             Button(saved ? "Remove from Saved" : "Save") {
                 if model.requireAccount() { model.perform { try await model.toggleSave(clip) } }
@@ -429,7 +440,7 @@ private struct FilmCard: View {
     private var metadata: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack {
-                Button { reference = clip.author } label: {
+                Button { openProfile(clip.author) } label: {
                     HStack(spacing: 7) {
                         PersonAvatar(person: creator, size: 38)
                         VStack(alignment: .leading) {
@@ -437,7 +448,7 @@ private struct FilmCard: View {
                             Text(clip.created_at, style: .relative).font(.caption2)
                         }
                     }
-                }.buttonStyle(.plain)
+                }.buttonStyle(.plain).accessibilityIdentifier("video.creator")
                 Spacer()
                 if clip.author != model.userID {
                     Button(following ? "Following" : "+ Follow") {
@@ -597,6 +608,7 @@ private struct CommentSheet: View {
     @State private var text = ""
     @State private var commentID = UUID()
     @State private var submitting = false
+    @State private var blockTarget: UUID?
     @State private var reported: UUID?
     private var rows: [Remark] { model.comments.filter { $0.video == clip.id }.sorted { $0.created_at < $1.created_at } }
     var body: some View {
@@ -624,6 +636,7 @@ private struct CommentSheet: View {
                                         if row.actor == model.userID {
                                             Button("Delete comment", role: .destructive) { model.perform { try await model.deleteComment(row.id) } }
                                         } else {
+                                            Button("Block author", role: .destructive) { if model.requireAccount() { blockTarget = row.actor } }
                                             Button("Report comment") { if model.requireAccount() { reported = row.id } }
                                         }
                                     } label: { AssetIcon("CommentInfo", size: 16).frame(width: 44, height: 44) }
@@ -642,6 +655,10 @@ private struct CommentSheet: View {
             }.background { Backdrop() }
             .navigationTitle("Comments").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+            .confirmationDialog("Block this person?", isPresented: Binding(get: { blockTarget != nil }, set: { if !$0 { blockTarget = nil } }), titleVisibility: .visible, presenting: blockTarget) { target in
+                Button("Block", role: .destructive) { model.perform { try await model.block(target) { dismiss() } } }
+                Button("Cancel", role: .cancel) {}
+            }
             .navigationDestination(item: $reported) { id in ReportSheet(kind: "Comment", subject: id) }
         }.presentationDetents([.fraction(0.52), .large]).presentationDragIndicator(.visible)
             .onChange(of: text) { _, _ in commentID = UUID() }
@@ -742,8 +759,7 @@ struct ReportSheet: View {
                     sending = true
                     model.perform {
                         defer { sending = false }
-                        try await model.report(kind, subject: subject, reason: content)
-                        model.notice("Report received", "Your report has been submitted.") { dismiss() }
+                        try await model.report(kind, subject: subject, reason: content) { dismiss() }
                     }
                 }.disabled(sending)
             }.padding(20)

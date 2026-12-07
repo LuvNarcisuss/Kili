@@ -92,11 +92,11 @@ struct ProfileView: View {
 }
 
 struct PersonView: View {
+    @Environment(\.dismiss) private var dismiss
     let id: UUID
     @EnvironmentObject private var model: KiliModel
     @State private var showBlock = false
     @State private var report = false
-    @State private var heroURL: URL?
     private var own: Bool { model.userID == id }
     private var person: Person? { model.person(id) }
     private var following: Bool { model.follows.contains { $0.actor == model.userID && $0.person == id } }
@@ -108,106 +108,19 @@ struct PersonView: View {
         ZStack {
             Backdrop()
             if let person {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        ZStack(alignment: .bottomLeading) {
-                            GeometryReader { box in
-                                ZStack {
-                                    EllipticalGradient(colors: [.cyan.opacity(0.22), .clear],
-                                                       center: .leading, endRadiusFraction: 0.85)
-                                    EllipticalGradient(colors: [pink.opacity(0.20), .clear],
-                                                       center: .trailing, endRadiusFraction: 0.75)
-                                    if let heroURL {
-                                        AsyncImage(url: heroURL) { image in image.resizable().scaledToFill() }
-                                            placeholder: { Color.clear }
-                                    } else if person.editorial {
-                                        Image("BrandMark").resizable().scaledToFill().opacity(0.72)
-                                    }
-                                }
-                                .frame(width: box.size.width, height: box.size.height).clipped()
-                                .mask {
-                                    LinearGradient(stops: [
-                                        .init(color: .clear, location: 0), .init(color: .black, location: 0.18),
-                                        .init(color: .black, location: 0.55), .init(color: .clear, location: 0.94)
-                                    ], startPoint: .top, endPoint: .bottom)
-                                }
-                                .overlay {
-                                    if heroURL == nil && !person.editorial {
-                                        Image("ProfileOn").resizable().scaledToFit().frame(width: 62, height: 62)
-                                            .frame(width: 94, height: 94)
-                                            .background(.white.opacity(0.62), in: Circle())
-                                            .overlay { Circle().strokeBorder(.white.opacity(0.85), lineWidth: 1) }
-                                            .shadow(color: orchid.opacity(0.10), radius: 14, y: 5)
-                                            .offset(y: -18)
-                                    }
-                                }
-                                .accessibilityHidden(true)
-                                .allowsHitTesting(false)
+                ProfilePortrait(path: person.avatar) { phase in
+                    if person.avatar != nil, case .empty = phase {
+                        ProgressView().accessibilityLabel("Loading profile")
+                    } else {
+                        GeometryReader { viewport in
+                            GeometryReader { expanded in
+                                let topExtension = max(0, expanded.size.height - viewport.size.height)
+                                profileScroll(person, photo: phase.image, topExtension: topExtension)
                             }
-                            HStack(alignment: .bottom, spacing: 12) {
-                                if !own { PersonAvatar(person: person, size: 71) }
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Text(person.name).font(.title3.weight(.semibold))
-                                    HStack(spacing: 14) {
-                                        NavigationLink {
-                                            RelationshipList(kind: .followers, owner: id)
-                                        } label: { Text("\(model.follows.filter { $0.person == id }.count) Followers") }
-                                        NavigationLink {
-                                            RelationshipList(kind: .following, owner: id)
-                                        } label: { Text("\(model.follows.filter { $0.actor == id }.count) Following") }
-                                    }.font(.caption).foregroundStyle(.secondary)
-                                }
-                                Spacer(minLength: 2)
-                                if own {
-                                    NavigationLink { EditPersonView(person: person) } label: { AssetIcon("Edit", size: 39) }
-                                        .accessibilityLabel("Edit profile")
-                                } else if !blocked {
-                                    Button {
-                                        guard model.requireAccount() else { return }
-                                        model.perform { try await model.toggleFollow(id) }
-                                    } label: { SocialPill(text: following ? "Following" : "+ Follow", active: following) }
-                                }
-                            }.padding(.horizontal, 17).padding(.bottom, 10)
-                        }.frame(height: own ? 246 : 234)
-                        VStack(alignment: .leading, spacing: 16) {
-                            if !person.bio.isEmpty { Text(person.bio).font(.subheadline).foregroundStyle(.secondary) }
-                            if own {
-                                VStack(alignment: .leading, spacing: 15) {
-                                    Image("ProfileShortcutHeading")
-                                        .resizable().frame(width: 90, height: 9)
-                                        .accessibilityLabel("Historical Posts").accessibilityAddTraits(.isHeader)
-                                    HStack(spacing: 0) {
-                                        NavigationLink { PersonalCollection(saved: true) } label: { shortcut("SavedArt", "My Timeline") }
-                                        Spacer(minLength: 0)
-                                        NavigationLink { PersonalCollection(saved: false) } label: { shortcut("PostsArt", "My Moments") }
-                                        Spacer(minLength: 0)
-                                        NavigationLink { SettingsView() } label: { shortcut("SettingsArt", "Settings") }
-                                    }.buttonStyle(.plain)
-                                }
-                                .padding(.horizontal, 16).padding(.top, 15).padding(.bottom, 13)
-                                .background(.white, in: RoundedRectangle(cornerRadius: 12))
-                                .padding(.horizontal, 3)
-                                NavigationLink { WalletView() } label: {
-                                    HStack {
-                                        AssetIcon("WalletStack", size: 61)
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text("MY WALLET").font(.headline.bold().italic())
-                                            Text("\(model.coins) coins").font(.caption)
-                                        }
-                                        Spacer()
-                                        Text("View wallet  ›").font(.caption.weight(.semibold))
-                                    }.padding(.horizontal, 12).padding(.vertical, 3).foregroundStyle(.white)
-                                        .background(LinearGradient(colors: [.orange, pink, .purple], startPoint: .leading, endPoint: .trailing), in: Capsule())
-                                }.accessibilityIdentifier("profile.wallet")
-                            } else if mutual {
-                                NavigationLink { ChatView(peer: id) } label: { SocialPill(text: "Message") }
-                            }
-                            SocialHeading(text: "Posts")
-                            if works.isEmpty { SocialEmpty(message: "No posts yet.") }
-                            else { VideoGrid(clips: works, mode: .publicPosts) }
-                        }.padding(.horizontal, 17)
-                    }.padding(.bottom, 24)
-                }.refreshable { do { try await model.refresh() } catch { model.alert(error.localizedDescription) } }
+                            .ignoresSafeArea(.container, edges: .top)
+                        }
+                    }
+                }
                 .toolbar {
                     if own { ToolbarItem(placement: .principal) { BrandTitle(style: .title2) } }
                     else {
@@ -233,32 +146,139 @@ struct PersonView: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
-        .task(id: person?.avatar) {
-            heroURL = nil
-            guard let path = person?.avatar else { return }
-            do {
-                let url = try await model.imageURL(path)
-                try Task.checkCancellation()
-                heroURL = url
-            } catch is CancellationError {} catch { if !Task.isCancelled { model.alert(error.localizedDescription) } }
-        }
         .confirmationDialog("Block this person?", isPresented: $showBlock, titleVisibility: .visible) {
-            Button("Block", role: .destructive) { model.perform { try await model.block(id) } }
+            Button("Block", role: .destructive) { model.perform { try await model.block(id) { dismiss() } } }
         } message: { Text("You will stop following each other and can no longer message or call.") }
         .confirmationDialog("Report profile", isPresented: $report, titleVisibility: .visible) {
             ForEach(["Harassment", "Impersonation", "Spam", "Inappropriate content"], id: \.self) { reason in
                 Button(reason) { model.perform {
                     try await model.report("Profile", subject: id, reason: reason)
-                    model.notice("Report received", "Your report was submitted.")
                 } }
             }
         }
+    }
+
+    private func profileScroll(_ person: Person, photo: Image?, topExtension: CGFloat) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                ZStack(alignment: .bottomLeading) {
+                    GeometryReader { box in
+                        Group {
+                            if let photo {
+                                photo.resizable().scaledToFill()
+                            } else if person.editorial {
+                                Image("BrandMark").resizable().scaledToFill().opacity(0.72)
+                            } else {
+                                ZStack {
+                                    EllipticalGradient(colors: [.cyan.opacity(0.22), .clear],
+                                                       center: .leading, endRadiusFraction: 0.85)
+                                    EllipticalGradient(colors: [pink.opacity(0.20), .clear],
+                                                       center: .trailing, endRadiusFraction: 0.75)
+                                }
+                            }
+                        }
+                        .frame(width: box.size.width, height: box.size.height).clipped()
+                        .mask {
+                            LinearGradient(stops: [
+                                .init(color: .black, location: 0.65), .init(color: .clear, location: 1)
+                            ], startPoint: .top, endPoint: .bottom)
+                        }
+                        .overlay {
+                            if photo == nil && !person.editorial {
+                                Image("ProfileOn").resizable().scaledToFit().frame(width: 62, height: 62)
+                                    .frame(width: 94, height: 94)
+                                    .background(.white.opacity(0.62), in: Circle())
+                                    .overlay { Circle().strokeBorder(.white.opacity(0.85), lineWidth: 1) }
+                                    .shadow(color: orchid.opacity(0.10), radius: 14, y: 5)
+                                    .offset(y: -18)
+                            }
+                        }
+                        .accessibilityHidden(true)
+                        .allowsHitTesting(false)
+                    }
+                    HStack(alignment: .bottom, spacing: 12) {
+                        if !own { AvatarFace(person: person, size: 71, image: photo) }
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(person.name).font(.title3.weight(.semibold))
+                            HStack(spacing: 14) {
+                                NavigationLink {
+                                    RelationshipList(kind: .followers, owner: id)
+                                } label: { Text("\(model.follows.filter { $0.person == id }.count) Followers") }
+                                NavigationLink {
+                                    RelationshipList(kind: .following, owner: id)
+                                } label: { Text("\(model.follows.filter { $0.actor == id }.count) Following") }
+                            }.font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 2)
+                        if own {
+                            NavigationLink { EditPersonView(person: person) } label: { AssetIcon("Edit", size: 39) }
+                                .accessibilityLabel("Edit profile")
+                        } else if !blocked {
+                            Button {
+                                guard model.requireAccount() else { return }
+                                model.perform { try await model.toggleFollow(id) }
+                            } label: { SocialPill(text: following ? "Following" : "+ Follow", active: following) }
+                        }
+                    }.padding(.horizontal, 17).padding(.bottom, 10)
+                }.frame(height: (own ? 246 : 234) + topExtension)
+                VStack(alignment: .leading, spacing: 16) {
+                    if !person.bio.isEmpty { Text(person.bio).font(.subheadline).foregroundStyle(.secondary) }
+                    if own {
+                        VStack(alignment: .leading, spacing: 15) {
+                            Image("ProfileShortcutHeading")
+                                .resizable().frame(width: 90, height: 9)
+                                .accessibilityLabel("Historical Posts").accessibilityAddTraits(.isHeader)
+                            HStack(spacing: 0) {
+                                NavigationLink { PersonalCollection(saved: true) } label: { shortcut("SavedArt", "My Timeline") }
+                                Spacer(minLength: 0)
+                                NavigationLink { PersonalCollection(saved: false) } label: { shortcut("PostsArt", "My Moments") }
+                                Spacer(minLength: 0)
+                                NavigationLink { SettingsView() } label: { shortcut("SettingsArt", "Settings") }
+                            }.buttonStyle(.plain)
+                        }
+                        .padding(.horizontal, 16).padding(.top, 15).padding(.bottom, 13)
+                        .background(.white, in: RoundedRectangle(cornerRadius: 12))
+                        .padding(.horizontal, 3)
+                        NavigationLink { WalletView() } label: {
+                            HStack {
+                                AssetIcon("WalletStack", size: 61)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("MY WALLET").font(.headline.bold().italic())
+                                    Text("\(model.coins) coins").font(.caption)
+                                }
+                                Spacer()
+                                Text("View wallet  ›").font(.caption.weight(.semibold))
+                            }.padding(.horizontal, 12).padding(.vertical, 3).foregroundStyle(.white)
+                                .background(LinearGradient(colors: [.orange, pink, .purple], startPoint: .leading, endPoint: .trailing), in: Capsule())
+                        }.accessibilityIdentifier("profile.wallet")
+                    } else if mutual {
+                        NavigationLink { ChatView(peer: id) } label: { SocialPill(text: "Message") }
+                    }
+                    SocialHeading(text: "Posts")
+                    if works.isEmpty { SocialEmpty(message: "No posts yet.") }
+                    else { VideoGrid(clips: works, mode: .publicPosts) }
+                }.padding(.horizontal, 17)
+            }.padding(.bottom, 24)
+        }
+        .modifier(ProfileScrollEdge())
+        .refreshable { do { try await model.refresh() } catch { model.alert(error.localizedDescription) } }
     }
 
     private func shortcut(_ asset: String, _ label: String) -> some View {
         Image(asset).renderingMode(.original).resizable()
             .frame(width: 70, height: 66.33)
             .accessibilityLabel(label)
+    }
+}
+
+private struct ProfileScrollEdge: ViewModifier {
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.scrollEdgeEffectHidden(true, for: .top)
+        } else {
+            content
+        }
     }
 }
 
@@ -452,10 +472,34 @@ private func chatPreview(_ message: ChatMessage) -> String {
     return message.body.isEmpty ? "Shared a post" : message.body
 }
 
+private struct InboxWelcomeCard: View {
+    let onDiscover: () -> Void
+
+    var body: some View {
+        VStack(spacing: 14) {
+            AssetIcon("BrandMark", size: 76)
+                .clipShape(RoundedRectangle(cornerRadius: 20))
+            Text("Welcome to Messages")
+                .font(.title2.bold()).accessibilityAddTraits(.isHeader)
+            Text("Follow someone you’d like to chat with. When they follow you back, you can say hello here.")
+                .font(.subheadline).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            PrimaryButton(title: "Discover people", action: onDiscover)
+                .padding(.top, 6)
+        }
+        .multilineTextAlignment(.center)
+        .padding(24)
+        .frame(maxWidth: .infinity)
+        .background(.white.opacity(0.94), in: RoundedRectangle(cornerRadius: 24))
+    }
+}
+
 struct MessagesView: View {
+    let onDiscover: () -> Void
     @EnvironmentObject private var model: KiliModel
     @State private var search = ""
     @State private var searching = false
+    @State private var showingRequests = false
     @State private var confirmedMark = false
     @State private var hidden: [String: Double] = [:]
     @FocusState private var searchFocused: Bool
@@ -480,6 +524,7 @@ struct MessagesView: View {
         ZStack {
             Backdrop()
             if let me = model.userID {
+                let recentThreads = threads
                 List {
                     VStack(alignment: .leading, spacing: 14) {
                         HStack {
@@ -490,7 +535,7 @@ struct MessagesView: View {
                                 if !searching { search = "" }
                                 searchFocused = searching
                             } label: { AssetIcon("Search", size: 23).frame(width: 44, height: 44) }.accessibilityLabel("Search conversations")
-                            NavigationLink { RelationshipList(kind: .requests, owner: me) } label: {
+                            Button { showingRequests = true } label: {
                                 AssetIcon("Requests", size: 30).frame(width: 44, height: 44).overlay(alignment: .topTrailing) {
                                     if hasRequests { Circle().fill(.red).frame(width: 8, height: 8).padding(5) }
                                 }
@@ -500,60 +545,21 @@ struct MessagesView: View {
                             TextField("Search friends and chats", text: $search).focused($searchFocused)
                                 .submitLabel(.search).textFieldStyle(.roundedBorder)
                         }
-                        HStack {
-                            SocialHeading(text: "My friends")
-                            NavigationLink { RelationshipList(kind: .friends, owner: me) } label: { Text("View all  ›").font(.caption) }
-                        }
-                        if friends.isEmpty { SocialEmpty(message: search.isEmpty ? "Follow each other to become friends." : "No matching friends.") }
-                        else {
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 15) {
-                                    ForEach(friends, id: \.id) { friend in
-                                        NavigationLink { ChatView(peer: friend.id) } label: {
-                                            VStack(spacing: 6) {
-                                                PersonAvatar(person: friend, size: 55).overlay { Circle().stroke(orchid, lineWidth: 1.5) }
-                                                Text(friend.name).font(.caption).lineLimit(1).frame(width: 68)
-                                            }
-                                        }.buttonStyle(.plain)
-                                    }
-                                }.padding(2)
-                            }
-                        }
-                        HStack {
-                            SocialHeading(text: "Recent chats")
-                            Button { confirmedMark = true } label: { AssetIcon("Brush", size: 22).frame(width: 44, height: 44) }
-                                .accessibilityLabel("Mark all chats as read")
-                        }
-                    }.listRowBackground(Color.clear).listRowInsets(.init(top: 0, leading: 17, bottom: 0, trailing: 17))
-                    if threads.isEmpty {
-                        SocialEmpty(message: search.isEmpty ? "Your conversations appear here." : "No matching chats.")
-                            .listRowBackground(Color.clear)
                     }
-                    ForEach(threads, id: \.id) { latest in
-                        let peer = latest.actor == me ? latest.person : latest.actor
-                        let person = model.person(peer)
-                        let count = model.messages.filter { $0.actor == peer && $0.person == me && $0.read_at == nil }.count
-                        NavigationLink { ChatView(peer: peer) } label: {
-                            HStack(spacing: 12) {
-                                PersonAvatar(person: person, size: 48)
-                                VStack(alignment: .leading, spacing: 5) {
-                                    Text(person?.name ?? "Member").font(.headline)
-                                    Text(chatPreview(latest)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                                }
-                                Spacer()
-                                VStack(alignment: .trailing, spacing: 5) {
-                                    Text(latest.created_at, style: .time).font(.caption2).foregroundStyle(.secondary)
-                                    if count > 0 { Text("\(count)").font(.caption2.bold()).padding(4).foregroundStyle(.white).background(.red, in: Capsule()) }
-                                }
-                            }.padding(12).background(.white, in: RoundedRectangle(cornerRadius: 14))
-                        }.listRowBackground(Color.clear)
-                            .listRowInsets(.init(top: 4, leading: 17, bottom: 4, trailing: 17))
-                            .swipeActions {
-                                Button("Remove from my inbox", role: .destructive) {
-                                    hidden[peer.uuidString] = latest.created_at.timeIntervalSince1970
-                                    UserDefaults.standard.set(hidden, forKey: preferencesKey)
-                                }
-                            }
+                    .buttonStyle(.plain)
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(.init(top: 0, leading: 17, bottom: 8, trailing: 17))
+
+                    if !model.hasLoadedInbox {
+                        ProgressView().frame(maxWidth: .infinity).padding()
+                            .listRowSeparator(.hidden).listRowBackground(Color.clear)
+                    } else if search.isEmpty && friends.isEmpty && recentThreads.isEmpty {
+                        InboxWelcomeCard(onDiscover: onDiscover)
+                            .listRowInsets(.init(top: 8, leading: 17, bottom: 12, trailing: 17))
+                            .listRowSeparator(.hidden).listRowBackground(Color.clear)
+                    } else {
+                        conversationRows(for: me, friends: friends, threads: recentThreads)
                     }
                 }.listStyle(.plain).scrollContentBackground(.hidden).listRowSeparator(.hidden)
                     .refreshable { do { try await model.refresh() } catch { model.alert(error.localizedDescription) } }
@@ -568,6 +574,9 @@ struct MessagesView: View {
             hidden = UserDefaults.standard.dictionary(forKey: preferencesKey) as? [String: Double] ?? [:]
         }
         .modifier(InboxUpdates())
+        .navigationDestination(isPresented: $showingRequests) {
+            if let owner = model.userID { RelationshipList(kind: .requests, owner: owner) }
+        }
         .confirmationDialog("Mark all chats as read?", isPresented: $confirmedMark, titleVisibility: .visible) {
             Button("Mark all as read") {
                 let ids = Set(model.messages.filter { $0.person == model.userID && $0.read_at == nil }.map(\.actor))
@@ -575,9 +584,70 @@ struct MessagesView: View {
             }
         }
     }
+
+    @ViewBuilder
+    private func conversationRows(for me: UUID, friends: [Person], threads: [ChatMessage]) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                SocialHeading(text: "My friends")
+                NavigationLink { RelationshipList(kind: .friends, owner: me) } label: { Text("View all  ›").font(.caption) }
+            }
+            if friends.isEmpty { SocialEmpty(message: search.isEmpty ? "Follow each other to become friends." : "No matching friends.") }
+            else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 15) {
+                        ForEach(friends, id: \.id) { friend in
+                            NavigationLink { ChatView(peer: friend.id) } label: {
+                                VStack(spacing: 6) {
+                                    PersonAvatar(person: friend, size: 55).overlay { Circle().stroke(orchid, lineWidth: 1.5) }
+                                    Text(friend.name).font(.caption).lineLimit(1).frame(width: 68)
+                                }
+                            }.buttonStyle(.plain)
+                        }
+                    }.padding(2)
+                }
+            }
+            HStack {
+                SocialHeading(text: "Recent chats")
+                Button { confirmedMark = true } label: { AssetIcon("Brush", size: 22).frame(width: 44, height: 44) }
+                    .accessibilityLabel("Mark all chats as read")
+            }
+        }.listRowBackground(Color.clear).listRowInsets(.init(top: 0, leading: 17, bottom: 0, trailing: 17))
+        if threads.isEmpty {
+            SocialEmpty(message: search.isEmpty ? "Your conversations appear here." : "No matching chats.")
+                .listRowBackground(Color.clear)
+        }
+        ForEach(threads, id: \.id) { latest in
+            let peer = latest.actor == me ? latest.person : latest.actor
+            let person = model.person(peer)
+            let count = model.messages.filter { $0.actor == peer && $0.person == me && $0.read_at == nil }.count
+            NavigationLink { ChatView(peer: peer) } label: {
+                HStack(spacing: 12) {
+                    PersonAvatar(person: person, size: 48)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(person?.name ?? "Member").font(.headline)
+                        Text(chatPreview(latest)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Spacer()
+                    VStack(alignment: .trailing, spacing: 5) {
+                        Text(latest.created_at, style: .time).font(.caption2).foregroundStyle(.secondary)
+                        if count > 0 { Text("\(count)").font(.caption2.bold()).padding(4).foregroundStyle(.white).background(.red, in: Capsule()) }
+                    }
+                }.padding(12).background(.white, in: RoundedRectangle(cornerRadius: 14))
+            }.listRowBackground(Color.clear)
+                .listRowInsets(.init(top: 4, leading: 17, bottom: 4, trailing: 17))
+                .swipeActions {
+                    Button("Remove from my inbox", role: .destructive) {
+                        hidden[peer.uuidString] = latest.created_at.timeIntervalSince1970
+                        UserDefaults.standard.set(hidden, forKey: preferencesKey)
+                    }
+                }
+        }
+    }
 }
 
 struct ChatView: View {
+    @Environment(\.dismiss) private var dismiss
     let peer: UUID
     @EnvironmentObject private var model: KiliModel
     @State private var input = ""
@@ -665,13 +735,12 @@ struct ChatView: View {
             catch { if !Task.isCancelled { model.alert(error.localizedDescription) } }
         }
         .confirmationDialog("Block this person?", isPresented: $block, titleVisibility: .visible) {
-            Button("Block", role: .destructive) { model.perform { try await model.block(peer) } }
+            Button("Block", role: .destructive) { model.perform { try await model.block(peer) { dismiss() } } }
         }
         .confirmationDialog("Report profile", isPresented: $reportProfile, titleVisibility: .visible) {
             ForEach(["Harassment", "Spam", "Impersonation"], id: \.self) { reason in
                 Button(reason) { model.perform {
                     try await model.report("Profile", subject: peer, reason: reason)
-                    model.notice("Report received", "Your report was submitted.")
                 } }
             }
         }
@@ -679,7 +748,6 @@ struct ChatView: View {
             ForEach(["Harassment", "Spam", "Inappropriate content"], id: \.self) { reason in
                 Button(reason) { model.perform {
                     try await model.report("Message", subject: id, reason: reason)
-                    model.notice("Report received", "Your report was submitted.")
                 } }
             }
         }

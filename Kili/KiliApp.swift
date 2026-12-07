@@ -37,7 +37,7 @@ private struct KiliTabs: View {
                         switch tab {
                         case .Discover: DiscoverView()
                         case .Helper: AssistantView()
-                        case .Messages: MessagesView()
+                        case .Messages: MessagesView { selection = .Discover }
                         case .Profile: ProfileView()
                         }
                     }.safeAreaInset(edge:.bottom,spacing:0) { dock }
@@ -45,6 +45,10 @@ private struct KiliTabs: View {
             }
         }
         .overlay { IncomingCallHost() }
+        .task(id: model.userID.flatMap { model.person($0)?.avatar }) {
+            guard let id = model.userID, let path = model.person(id)?.avatar else { return }
+            _ = try? await model.portrait(path)
+        }
         .onChange(of:phase) { _,newValue in
             if newValue == .active { model.perform { try await model.refresh() } }
         }
@@ -97,33 +101,62 @@ struct PrimaryButton: View {
         }.buttonStyle(.plain)
     }
 }
-struct PersonAvatar: View {
+struct ProfilePortrait<Content: View>: View {
+    let path: String?
+    @ViewBuilder let content: (AsyncImagePhase) -> Content
     @EnvironmentObject private var model: KiliModel
-    let person:Person?
-    let size:CGFloat
-    @State private var image:UIImage?
+    @State private var result: (path: String, phase: AsyncImagePhase)?
+
+    private var phase: AsyncImagePhase {
+        guard let path else { return .empty }
+        if let image = model.cachedPortrait(path) { return .success(Image(uiImage: image)) }
+        if let result, result.path == path { return result.phase }
+        return .empty
+    }
+
     var body: some View {
-        ZStack {
-            if let image { Image(uiImage:image).resizable().scaledToFill() }
-            else if person?.editorial == true { Image("BrandMark").resizable().scaledToFill() }
-            else {
-                KiliStyle.gradient
-                Text(person.map { String($0.name.prefix(1)) } ?? "").font(.system(size:size*0.4,weight:.semibold)).foregroundStyle(.white)
-            }
-        }.frame(width:size,height:size).clipShape(Circle()).accessibilityHidden(true)
-        .task(id:person?.avatar) {
-            image = nil
-            guard let path = person?.avatar else { return }
-            do {
-                let url = try await model.imageURL(path)
-                let (bytes,response) = try await URLSession.shared.data(from:url)
-                guard (response as? HTTPURLResponse)?.statusCode == 200, let photo = UIImage(data:bytes) else {
-                    throw KiliFailure("The profile picture could not be loaded.")
+        content(phase)
+            .task(id: path) {
+                guard let path else { result = nil; return }
+                do {
+                    let image = try await model.portrait(path)
+                    try Task.checkCancellation()
+                    result = (path, .success(Image(uiImage: image)))
+                } catch {
+                    guard !Task.isCancelled, !(error is CancellationError) else { return }
+                    result = (path, .failure(error))
+                    model.alert(error.localizedDescription)
                 }
-                try Task.checkCancellation()
-                image = photo
-            } catch { if !Task.isCancelled { model.alert(error.localizedDescription) } }
+            }
+    }
+}
+
+struct PersonAvatar: View {
+    let person: Person?
+    let size: CGFloat
+
+    var body: some View {
+        ProfilePortrait(path: person?.avatar) { phase in
+            AvatarFace(person: person, size: size, image: phase.image)
         }
     }
 }
 
+struct AvatarFace: View {
+    let person: Person?
+    let size: CGFloat
+    let image: Image?
+
+    var body: some View {
+        ZStack {
+            if let image { image.resizable().scaledToFill() }
+            else if person?.editorial == true { Image("BrandMark").resizable().scaledToFill() }
+            else {
+                KiliStyle.gradient
+                Text(person.map { String($0.name.prefix(1)) } ?? "")
+                    .font(.system(size: size * 0.4, weight: .semibold)).foregroundStyle(.white)
+            }
+        }
+        .frame(width: size, height: size).clipShape(Circle()).accessibilityHidden(true)
+    }
+}

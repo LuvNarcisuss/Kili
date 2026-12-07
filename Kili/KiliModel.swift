@@ -13,6 +13,7 @@ final class KiliModel: ObservableObject {
     @Published private(set) var follows: [Relation] = []
     @Published private(set) var blocks: [Relation] = []
     @Published private(set) var requests: [Relation] = []
+    @Published private(set) var hasLoadedInbox = false
     @Published private(set) var messages: [ChatMessage] = []
     @Published private(set) var calls: [CallRecord] = []
     @Published private(set) var coins = 0
@@ -36,7 +37,14 @@ final class KiliModel: ObservableObject {
     private var latestInbox = 0
     private var nextWalletRead = 0
     private var appliedWalletRead = 0
+    private(set) var reportedVideos = Set<UUID>()
     private var pendingActions = Set<String>()
+    private let portraits: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.totalCostLimit = 32 * 1024 * 1024
+        return cache
+    }()
+    private var portraitRequests: [String: Task<UIImage, Error>] = [:]
     private var signedImages: [String:(URL,Date)] = [:]
     @Published private(set) var resumingAccount = false
     private let notices = NoticePresenter()
@@ -194,10 +202,14 @@ final class KiliModel: ObservableObject {
         credentials = nil
         assistantConversations.removeAll()
         generation = UUID()
+        hasLoadedInbox = false
         userID = nil
         profiles = []; videos = []; comments = []; follows = []; likes = []; bookmarks = []
         blocks = []; requests = []; messages = []; calls = []; coins = 0; seconds = 0; passUntil = nil
-        signedImages = [:]; pendingActions.removeAll()
+        for request in portraitRequests.values { request.cancel() }
+        portraitRequests.removeAll()
+        portraits.removeAllObjects()
+        signedImages = [:]; pendingActions.removeAll(); reportedVideos.removeAll()
         entry = .welcome
         do { try SessionVault.clear() }
         catch { alert("Your session closed, but this iPhone could not remove the saved sign-in. Unlock the device and try again.") }
@@ -230,9 +242,10 @@ final class KiliModel: ObservableObject {
         }
         let results = try await (people,clips,hearts,notes,following)
         guard owner == generation, ticket == latestRefresh else { return }
-        let hidden = Set(reported.filter { $0.kind == "Video" }.map(\.subject))
+        reportedVideos = Set(reported.filter { $0.kind == "Video" }.map(\.subject))
         let hiddenNotes = Set(reported.filter { $0.kind == "Comment" }.map(\.subject))
-        videos = results.1.filter { !hidden.contains($0.id) }
+        let blockedPeople = Set(excluded.map(\.person))
+        videos = results.1.filter { !reportedVideos.contains($0.id) && !blockedPeople.contains($0.author) }
         likes = results.2
         comments = results.3.filter { !hiddenNotes.contains($0.id) }
         bookmarks = saves
@@ -242,6 +255,7 @@ final class KiliModel: ObservableObject {
             blocks = excluded
             requests = invitations
             messages = inbox
+            hasLoadedInbox = true
         }
         if let wallet = balance.first { applyWallet(wallet, read: walletTicket) }
     }
@@ -297,9 +311,10 @@ final class KiliModel: ObservableObject {
         follows = follows.filter { $0.actor != me && $0.person != me } + updates.1
         requests = updates.2
         blocks = updates.3
+        hasLoadedInbox = true
     }
 
-    private func mutate(_ key:String,_ action:(KiliAPI,UUID) async throws -> Void) async throws {
+    private func mutate(_ key:String, onSaved: ((UUID) -> Void)? = nil, _ action:(KiliAPI,UUID) async throws -> Void) async throws {
         let id = try identity()
         let api = try client()
         let owner = generation
@@ -307,8 +322,12 @@ final class KiliModel: ObservableObject {
         defer { if owner == generation { pendingActions.remove(key) } }
         try await action(api,id)
         guard generation == owner else { throw CancellationError() }
+        onSaved?(id)
         do { try await refresh() }
-        catch { alert("Your change was saved. Pull to refresh to update this screen.") }
+        catch {
+            if onSaved == nil, generation == owner { alert("Your change was saved. Pull to refresh to update this screen.") }
+        }
+        guard generation == owner else { throw CancellationError() }
     }
     private func reaction(_ table:String, clip:Clip, current:[Reaction]) async throws {
         try await mutate(table+clip.id.wire) { api,me in
@@ -335,8 +354,23 @@ final class KiliModel: ObservableObject {
             try await api.remove("requests",["actor":"eq."+actor.wire,"person":"eq."+me.wire])
         }
     }
-    func block(_ id:UUID) async throws {
-        try await mutate("block"+id.wire) { api,me in try await api.add("blocks",["actor":me.wire,"person":id.wire],ignoreDuplicates:true) }
+    func block(_ id: UUID, onBlocked: @escaping () -> Void = {}) async throws {
+        let name = person(id)?.name ?? "This person"
+        try await mutate("block" + id.wire, onSaved: { me in
+            onBlocked()
+            let relation = Relation(actor: me, person: id)
+            if !self.blocks.contains(relation) { self.blocks.append(relation) }
+            self.videos.removeAll { $0.author == id }
+            self.comments.removeAll { $0.actor == id }
+            self.follows.removeAll { ($0.actor == me && $0.person == id) || ($0.person == me && $0.actor == id) }
+            self.requests.removeAll { $0.actor == id || $0.person == id }
+            self.messages.removeAll { $0.actor == id || $0.person == id }
+            self.calls.removeAll { $0.actor == id || $0.person == id }
+        }) { api, me in
+            guard id != me else { throw KiliFailure("You cannot block your own account.") }
+            try await api.add("blocks", ["actor": me.wire, "person": id.wire], ignoreDuplicates: true)
+        }
+        notice("Account blocked", "\(name) has been blocked.")
     }
     func unblock(_ id:UUID) async throws {
         try await mutate("block"+id.wire) { api,me in try await api.remove("blocks",["actor":"eq."+me.wire,"person":"eq."+id.wire]) }
@@ -351,10 +385,21 @@ final class KiliModel: ObservableObject {
     func deleteComment(_ id:UUID) async throws {
         try await mutate("remove"+id.wire) { api,me in try await api.remove("comments",["id":"eq."+id.wire,"actor":"eq."+me.wire]) }
     }
-    func report(_ kind:String,subject:UUID,reason:String) async throws {
-        try await mutate("report"+subject.wire) { api,me in
-            try await api.add("reports",["id":UUID().wire,"actor":me.wire,"kind":kind,"subject":subject.wire,"reason":reason])
+    func report(_ kind: String, subject: UUID, reason: String, onReported: @escaping () -> Void = {}) async throws {
+        try await mutate("report" + kind + subject.wire, onSaved: { _ in
+            onReported()
+            if kind == "Video" {
+                self.reportedVideos.insert(subject)
+                self.videos.removeAll { $0.id == subject }
+            } else if kind == "Comment" {
+                self.comments.removeAll { $0.id == subject }
+            }
+        }) { api, me in
+            _ = try await api.call("rest/v1/reports", method: "POST", query: ["on_conflict": "actor,subject,kind"],
+                                   json: ["id": UUID().wire, "actor": me.wire, "kind": kind, "subject": subject.wire, "reason": reason],
+                                   headers: ["Prefer": "resolution=ignore-duplicates,return=minimal"])
         }
+        notice("Report received", "Your report is on file.")
     }
     func send(to person:UUID,text:String,video:UUID? = nil,id:UUID = UUID()) async throws {
         try await mutate("send"+person.wire) { api,me in
@@ -381,6 +426,33 @@ final class KiliModel: ObservableObject {
         guard let path = clip.media else { throw KiliFailure("This video is unavailable.") }
         return try await imageURL(path)
     }
+    func cachedPortrait(_ path: String) -> UIImage? {
+        portraits.object(forKey: path as NSString)
+    }
+
+    func portrait(_ path: String) async throws -> UIImage {
+        if let image = cachedPortrait(path) { return image }
+        if let request = portraitRequests[path] { return try await request.value }
+
+        let session = generation
+        let request = Task<UIImage, Error> {
+            defer { if generation == session { portraitRequests[path] = nil } }
+            let url = try await imageURL(path)
+            let (data, response) = try await URLSession.shared.data(from: url)
+            guard (response as? HTTPURLResponse)?.statusCode == 200, let original = UIImage(data: data) else {
+                throw KiliFailure("The profile picture could not be loaded.")
+            }
+            let image = await original.byPreparingForDisplay() ?? original
+            try Task.checkCancellation()
+            guard session == generation else { throw CancellationError() }
+            let bytes = image.cgImage.map { $0.bytesPerRow * $0.height } ?? data.count
+            portraits.setObject(image, forKey: path as NSString, cost: bytes)
+            return image
+        }
+        portraitRequests[path] = request
+        return try await request.value
+    }
+
     func imageURL(_ path:String) async throws -> URL {
         if let (url,expires) = signedImages[path], expires > Date() { return url }
         let owner = generation
