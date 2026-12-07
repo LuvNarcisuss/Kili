@@ -1,22 +1,22 @@
 workflows:
-  tati-ios-app-store: &tati_app_store
-    name: Tati iOS App Store
+  kili-ios-app-store: &kili_app_store
+    name: Kili iOS App Store
     max_build_duration: 120
     instance_type: mac_mini_m2
 
     integrations:
-      app_store_connect: Tati
+      app_store_connect: Kili
 
     environment:
       ios_signing:
         distribution_type: app_store
-        bundle_identifier: &tati_bundle_id app.tati.travel
+        bundle_identifier: &kili_bundle_id app.kili.social
 
       vars:
-        BUNDLE_ID: *tati_bundle_id
-        XCODE_PROJECT: "Tati.xcodeproj"
-        XCODE_SCHEME: "Tati"
-        APP_STORE_APPLE_ID: "6842363721"
+        BUNDLE_ID: *kili_bundle_id
+        XCODE_PROJECT: "Kili.xcodeproj"
+        XCODE_SCHEME: "Kili"
+        APP_STORE_APPLE_ID: "6843950238"
 
       xcode: "26.5"
 
@@ -71,7 +71,7 @@ workflows:
           fi
 
           echo "Using build number: $NEXT_BUILD_NUMBER"
-          echo "TATI_BUILD_NUMBER=$NEXT_BUILD_NUMBER" >> "$CM_ENV"
+          echo "KILI_BUILD_NUMBER=$NEXT_BUILD_NUMBER" >> "$CM_ENV"
 
       - name: Build signed IPA
         script: |
@@ -81,7 +81,7 @@ workflows:
             --project "$CM_BUILD_DIR/$XCODE_PROJECT" \
             --scheme "$XCODE_SCHEME" \
             --config Release \
-            --archive-xcargs "CURRENT_PROJECT_VERSION=$TATI_BUILD_NUMBER" \
+            --archive-xcargs "CURRENT_PROJECT_VERSION=$KILI_BUILD_NUMBER" \
             --ipa-directory "$CM_BUILD_DIR/build/ios/ipa"
 
     artifacts:
@@ -96,7 +96,7 @@ workflows:
         submit_to_testflight: false
         submit_to_app_store: false
 
-  tati-ios-signing-validation:
-    <<: *tati_app_store
-    name: Tati signing validation
+  kili-ios-signing-validation:
+    <<: *kili_app_store
+    name: Kili signing validation
     publishing: {}
