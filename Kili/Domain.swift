@@ -11,6 +11,18 @@ struct Person: Decodable, Identifiable, Hashable {
     var name: String
     var bio: String
     var avatar: String?
+    var cover: String?
+
+    private static let bundledArtwork: [String: String] = {
+        guard let url = Bundle.main.url(forResource: "ProfileArtwork", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let names = try? JSONDecoder().decode([String: String].self, from: data) else { return [:] }
+        return names
+    }()
+
+    private var artworkName: String? { avatar.flatMap { Self.bundledArtwork[$0] } }
+    var avatarPath: String? { artworkName.map { "artwork/" + $0 + "Portrait" } ?? avatar }
+    var coverPath: String? { cover ?? artworkName.map { "artwork/" + $0 + "Cover" } ?? avatar }
 }
 struct Clip: Decodable, Identifiable, Hashable {
     let id: UUID

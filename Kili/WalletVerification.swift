@@ -13,7 +13,7 @@ import Security
 
 @MainActor
 enum SimulatorPurchaseProof {
-    static let bundleID = "app.kili.ios"
+    static let bundleID = "app.kili.social"
     static let enabled = Bundle.main.bundleIdentifier == bundleID && ProcessInfo.processInfo.environment["KILI_XCODE_STORE"] == "1"
 
     private static func deviceKey() throws -> P256.Signing.PrivateKey {

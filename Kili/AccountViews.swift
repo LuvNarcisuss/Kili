@@ -1,13 +1,78 @@
 import SwiftUI
 import PDFKit
 
+private struct PortraitCollage: View {
+    var body: some View {
+        Image("WelcomeCollage")
+            .resizable()
+            .clipShape(PortraitOutlines())
+            .aspectRatio(312.0 / 324.0, contentMode: .fit)
+            .accessibilityHidden(true)
+    }
+
+    private struct PortraitOutlines: Shape {
+        func path(in rect: CGRect) -> Path {
+            // Circle bounds in the original 312 by 324 point design export.
+            let circles: [(x: CGFloat, y: CGFloat, diameter: CGFloat)] = [
+                (15, 9, 29), (48, 16, 154), (209, 9, 79), (146, 98, 126),
+                (20.5, 162, 65), (90.5, 176, 79), (144.5, 216.5, 79), (251, 207, 40.5)
+            ]
+            var outline = Path()
+            for circle in circles {
+                outline.addEllipse(in: CGRect(x: circle.x, y: circle.y,
+                                              width: circle.diameter, height: circle.diameter))
+            }
+            return outline.applying(CGAffineTransform(scaleX: rect.width / 312, y: rect.height / 324))
+                .offsetBy(dx: rect.minX, dy: rect.minY)
+        }
+    }
+}
+
+private struct AccountPage<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        GeometryReader { safe in
+            GeometryReader { canvas in
+                ScrollView {
+                    content()
+                        .padding(.horizontal, 30)
+                        // Leave room for the secondary link below the original welcome button.
+                        .padding(.bottom, max(8, safe.safeAreaInsets.bottom + 26 - 48))
+                        .frame(minHeight: canvas.size.height)
+                }
+                .scrollIndicators(.hidden)
+                .scrollBounceBehavior(.basedOnSize)
+                .scrollDismissesKeyboard(.interactively)
+            }
+            .ignoresSafeArea(.container, edges: .bottom)
+        }
+        .background { Backdrop() }
+    }
+}
+
+private struct AccountActions<Secondary: View>: View {
+    let title: String
+    let action: () -> Void
+    @ViewBuilder var secondary: () -> Secondary
+
+    var body: some View {
+        VStack(spacing: 4) {
+            PrimaryButton(title: title, action: action)
+            ZStack {
+                Color.clear.frame(height: 44)
+                secondary()
+            }
+        }
+    }
+}
+
 struct WelcomeView: View {
     let returning: Bool
     @EnvironmentObject private var model: KiliModel
 
     var body: some View {
-        ZStack {
-            Backdrop()
+        AccountPage {
             VStack(spacing: 0) {
                 Spacer(minLength: 18)
                 Image("BrandMark").resizable().scaledToFit()
@@ -17,14 +82,12 @@ struct WelcomeView: View {
                 Text("Kili").font(.system(size: 43, weight: .black, design: .rounded))
                     .padding(.top, 6)
                 Spacer(minLength: 10)
-                Image("WelcomeCollage").resizable().scaledToFit()
+                PortraitCollage()
                     .frame(maxWidth: 350, maxHeight: 350)
-                    .accessibilityHidden(true)
                 Spacer(minLength: 18)
-                VStack(spacing: 4) {
-                    PrimaryButton(title: model.resumingAccount ? "Please wait…" : (returning ? "Continue" : "Welcome to Kili")) {
-                        if returning { model.continueSavedAccount() } else { model.beginSignIn() }
-                    }
+                AccountActions(title: model.resumingAccount ? "Please wait…" : (returning ? "Continue" : "Welcome to Kili")) {
+                    if returning { model.continueSavedAccount() } else { model.beginSignIn() }
+                } secondary: {
                     if returning {
                         Button("Switch account") { model.switchAccount() }
                             .font(.subheadline.weight(.semibold))
@@ -32,8 +95,6 @@ struct WelcomeView: View {
                     }
                 }
                 .disabled(model.resumingAccount)
-                .padding(.horizontal, 30)
-                .padding(.bottom, 26)
             }
         }
     }
@@ -93,77 +154,40 @@ struct AccountView: View {
     @FocusState private var focused: Field?
     private enum Field { case email, password, confirmation }
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var editing: Bool { focused != nil }
+    private var compactCollageHeight: CGFloat { registering ? 66 : 88 }
+
     var body: some View {
-        ZStack {
-            Backdrop()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack(spacing: 12) {
-                        Image("BrandMark").resizable().frame(width: 50, height: 50)
-                            .clipShape(RoundedRectangle(cornerRadius: 13)).accessibilityHidden(true)
-                        Text("Kili").font(.system(size: 33, weight: .black, design: .rounded))
-                    }
-                    .padding(.top, 18)
-                    Image("WelcomeCollage").resizable().scaledToFit()
-                        .frame(maxWidth: .infinity)
-                        .frame(height: focused == nil ? (registering ? 138 : 185) : 54)
-                        .accessibilityHidden(true)
-                    Text(registering ? "Create your account" : "Sign in")
-                        .font(.largeTitle.bold())
-                    TextField("Email address", text: $email)
-                        .keyboardType(.emailAddress).textContentType(.username)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .focused($focused, equals: .email).submitLabel(.next)
-                        .onSubmit { focused = .password }.modifier(AccountFieldStyle())
-                    SecureField("Password", text: $password)
-                        .textContentType(registering ? .newPassword : .password)
-                        .focused($focused, equals: .password)
-                        .submitLabel(registering ? .next : .go)
-                        .onSubmit {
-                            if registering { focused = .confirmation } else { submit() }
-                        }
-                        .modifier(AccountFieldStyle())
-                    if registering {
-                        SecureField("Confirm password", text: $confirmation)
-                            .textContentType(.newPassword).focused($focused, equals: .confirmation)
-                            .submitLabel(.go).onSubmit { submit() }.modifier(AccountFieldStyle())
-                    }
-                    HStack(alignment: .center, spacing: 2) {
-                        Button { agreed.toggle() } label: {
-                            Text(agreed ? "✓" : "").font(.headline.bold())
-                                .foregroundStyle(.white).frame(width: 22, height: 22)
-                                .background(agreed ? Color.purple : .white,
-                                            in: RoundedRectangle(cornerRadius: 6))
-                                .overlay(RoundedRectangle(cornerRadius: 6).stroke(.purple, lineWidth: 1))
-                                .frame(width: 44, height: 44)
-                        }
-                        .accessibilityLabel("I agree to the Terms of Service and Privacy Policy")
-                        .accessibilityValue(agreed ? "Selected" : "Not selected")
-                        ViewThatFits(in: .horizontal) {
-                            HStack(spacing: 3) { agreementLinks }
-                            VStack(alignment: .leading, spacing: 4) { agreementLinks }
-                        }
-                        .font(.footnote)
-                    }
-                    PrimaryButton(title: submitting ? "Please wait…" : (registering ? "Sign up" : "Sign in")) { submit() }
-                    HStack(spacing: 4) {
-                        Text(registering ? "Have an account?" : "Don’t have an account?")
-                        Button {
-                            focused = nil
-                            registering.toggle()
-                            password = ""
-                            confirmation = ""
-                        } label: {
-                            Text(registering ? "Sign in" : "Sign up")
-                                .underline().bold().frame(minHeight: 44)
-                        }
-                    }
-                    .font(.subheadline).frame(maxWidth: .infinity)
+        AccountPage {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 12) {
+                    Image("BrandMark").resizable().frame(width: editing ? 36 : 50, height: editing ? 36 : 50)
+                        .clipShape(RoundedRectangle(cornerRadius: editing ? 10 : 13)).accessibilityHidden(true)
+                    Text("Kili").font(.system(size: editing ? 27 : 33, weight: .black, design: .rounded))
                 }
-                .padding(.horizontal, 26).padding(.bottom, 20)
-                .disabled(submitting)
+                .padding(.top, editing ? 8 : 18)
+                Color.clear
+                    .frame(minHeight: editing ? compactCollageHeight : 92,
+                           maxHeight: editing ? compactCollageHeight : .infinity)
+                    .overlay {
+                        PortraitCollage()
+                            .frame(maxWidth: 320, maxHeight: 320)
+                            .padding(.vertical, editing ? 2 : 6)
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture { focused = nil }
+                    .accessibilityHidden(true)
+                accountFields
+                AccountActions(title: submitting ? "Please wait…" : (registering ? "Sign up" : "Sign in"),
+                               action: submit) {
+                    accountSwitch
+                }
+                .padding(.top, editing ? 8 : 14)
+                if editing { Spacer(minLength: 0) }
             }
-            .scrollDismissesKeyboard(.interactively)
+            .disabled(submitting)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: editing)
         }
         .sheet(item: $agreement) { item in
             NavigationStack {
@@ -173,11 +197,74 @@ struct AccountView: View {
         }
     }
 
+    private var accountFields: some View {
+        VStack(alignment: .leading, spacing: editing ? 8 : 14) {
+            Text(registering ? "Create your account" : "Sign in")
+                .font(.largeTitle.bold())
+            TextField("Email address", text: $email)
+                .keyboardType(.emailAddress).textContentType(.username)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                .focused($focused, equals: .email).submitLabel(.next)
+                .onSubmit { focused = .password }.modifier(AccountFieldStyle(editing: editing))
+            SecureField("Password", text: $password)
+                .textContentType(registering ? .newPassword : .password)
+                .focused($focused, equals: .password)
+                .submitLabel(registering ? .next : .go)
+                .onSubmit {
+                    if registering { focused = .confirmation } else { submit() }
+                }
+                .modifier(AccountFieldStyle(editing: editing))
+            if registering {
+                SecureField("Confirm password", text: $confirmation)
+                    .textContentType(.newPassword).focused($focused, equals: .confirmation)
+                    .submitLabel(.go).onSubmit { submit() }.modifier(AccountFieldStyle(editing: editing))
+            }
+            HStack(alignment: .center, spacing: 2) {
+                Button { agreed.toggle() } label: {
+                    Text(agreed ? "✓" : "").font(.headline.bold())
+                        .foregroundStyle(.white).frame(width: 22, height: 22)
+                        .background(agreed ? Color.purple : .white,
+                                    in: RoundedRectangle(cornerRadius: 6))
+                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(.purple, lineWidth: 1))
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("I agree to the Terms of Service and Privacy Policy")
+                .accessibilityValue(agreed ? "Selected" : "Not selected")
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 3) { agreementLinks }
+                    VStack(alignment: .leading, spacing: 4) { agreementLinks }
+                }
+                .font(.footnote)
+            }
+            .padding(.horizontal, -6)
+        }
+    }
+
+    private var accountSwitch: some View {
+        HStack(spacing: 4) {
+            Text(registering ? "Have an account?" : "Don’t have an account?")
+            Button {
+                focused = nil
+                registering.toggle()
+                password = ""
+                confirmation = ""
+            } label: {
+                Text(registering ? "Sign in" : "Sign up")
+                    .underline().bold().frame(minHeight: 44)
+            }
+        }
+        .font(.subheadline).frame(maxWidth: .infinity)
+    }
+
     @ViewBuilder private var agreementLinks: some View {
-        Text("I agree to the")
-        Button { agreement = .terms } label: { Text("Terms of Service").underline() }
-        Text("and")
-        Button { agreement = .privacy } label: { Text("Privacy Policy").underline() }
+        HStack(spacing: 3) {
+            Text("I agree to the")
+            Button { agreement = .terms } label: { Text("Terms of Service").underline() }
+        }
+        HStack(spacing: 3) {
+            Text("and")
+            Button { agreement = .privacy } label: { Text("Privacy Policy").underline() }
+        }
     }
 
     private static func validEmail(_ email: String) -> Bool {
@@ -252,8 +339,10 @@ struct AccountView: View {
 }
 
 private struct AccountFieldStyle: ViewModifier {
+    let editing: Bool
+
     func body(content: Content) -> some View {
-        content.padding(.horizontal, 16).frame(minHeight: 52)
+        content.padding(.horizontal, 16).frame(minHeight: editing ? 46 : 52)
             .background(.white, in: RoundedRectangle(cornerRadius: 15))
             .overlay(RoundedRectangle(cornerRadius: 15).stroke(.black.opacity(0.08)))
     }

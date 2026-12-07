@@ -1,4 +1,6 @@
-"""Generate the bundled, offline-readable Kili agreement PDFs."""
+"""Generate the Kili agreement PDFs for the iPhone app and its public policy links."""
+from base64 import b64encode
+import json
 from pathlib import Path
 from reportlab.lib.colors import HexColor
 from reportlab.lib.enums import TA_LEFT
@@ -7,10 +9,12 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
 from xml.sax.saxutils import escape
 
 root = Path(__file__).resolve().parents[1]
-for filename in ("TermsOfService", "PrivacyPolicy"):
+documents = {}
+for route, filename in (("terms", "TermsOfService"), ("privacy", "PrivacyPolicy")):
+    pdf_path = root / "Kili/Resources" / f"{filename}.pdf"
     text = (root / "legal" / f"{filename}.md").read_text()
     rows = text.splitlines()
-    pdf = SimpleDocTemplate(str(root / "Kili/Resources" / f"{filename}.pdf"), pagesize=(460, 730),
+    pdf = SimpleDocTemplate(str(pdf_path), pagesize=(460, 730),
                             leftMargin=34, rightMargin=34, topMargin=32, bottomMargin=30,
                             title=rows[0][2:], author="Kili")
     title = ParagraphStyle("title",fontName="Helvetica-Bold",fontSize=24,leading=29,textColor=HexColor("#24212F"))
@@ -23,3 +27,6 @@ for filename in ("TermsOfService", "PrivacyPolicy"):
         elif line.strip():
             story.append(Paragraph(escape(line),body))
     pdf.build(story)
+    documents[f"/policies/{route}.pdf"] = b64encode(pdf_path.read_bytes()).decode("ascii")
+
+(root / "supabase/functions/policies/documents.json").write_text(json.dumps(documents, indent=2) + "\n")

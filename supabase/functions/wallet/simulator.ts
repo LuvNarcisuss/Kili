@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.49.8";
 
-const bundle = "app.kili.ios";
+const bundle = "app.kili.social";
 
 export async function simulatorPurchase(db: SupabaseClient, actor: string, body: Record<string, string>) {
   const reply = (status: number, contents: Record<string, unknown>) =>

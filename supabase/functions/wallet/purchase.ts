@@ -51,7 +51,7 @@ export async function handlePurchase(db: SupabaseClient, actor: string, body: Fi
   if (typeof body.transactionID !== "string" || !/^\d{1,32}$/.test(body.transactionID)) {
     return json(400, { message: "This transaction could not be identified." });
   }
-  const bundle = Deno.env.get("APPLE_BUNDLE_ID") || "app.kili.ios";
+  const bundle = Deno.env.get("APPLE_BUNDLE_ID") || "app.kili.social";
   if (typeof body.receipt !== "string" || !body.receipt.length || body.receipt.length > 1000000) {
     return json(400, { message: "The App Store receipt is missing." });
   }

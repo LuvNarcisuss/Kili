@@ -2,7 +2,7 @@
 from pathlib import Path
 from hashlib import sha256
 from xml.etree import ElementTree as ET
-from uuid import NAMESPACE_URL, uuid5
+from uuid import UUID, uuid5
 from decimal import Decimal
 import json
 import plistlib
@@ -30,7 +30,8 @@ info = {
 # The local StoreKit catalog follows the same USD tiers as the app.
 catalog_path = root / "Kili" / "Resources" / "CoinPacks.json"
 packs = json.loads(catalog_path.read_text(), parse_float=Decimal)
-catalog_id = uuid5(NAMESPACE_URL, "app.kili.ios/CoinPacks")
+# Keep the catalog and product UUIDs stable across app identifier changes.
+catalog_id = UUID("22e36421-514f-5671-ade8-bf246d288fb9")
 products = []
 for pack in packs:
     name = f"{pack['coins']:,} Coins"
@@ -79,7 +80,7 @@ def configurations(prefix, base):
         add(prefix+configuration, "{isa = XCBuildConfiguration; buildSettings = {"+settings+"}; name = "+configuration+";}")
     return add(prefix+"Configs","{isa = XCConfigurationList; buildConfigurations = "+refs(prefix+"Debug",prefix+"Release")+"; defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;}")
 projconfigs = configurations("project",dict(SDKROOT="iphoneos",IPHONEOS_DEPLOYMENT_TARGET="17.0",SWIFT_VERSION="5.0",CLANG_ENABLE_MODULES="YES",CLANG_ENABLE_OBJC_ARC="YES"))
-targetconfigs = configurations("target",dict(PRODUCT_NAME="Kili",PRODUCT_BUNDLE_IDENTIFIER="app.kili.ios",CODE_SIGN_STYLE="Automatic",
+targetconfigs = configurations("target",dict(PRODUCT_NAME="Kili",PRODUCT_BUNDLE_IDENTIFIER="app.kili.social",CODE_SIGN_STYLE="Automatic",
     TARGETED_DEVICE_FAMILY="1",SUPPORTED_PLATFORMS="iphoneos iphonesimulator",SUPPORTS_MACCATALYST="NO",
     SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD="NO",SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD="NO",INFOPLIST_FILE="Configuration/Info.plist",
     GENERATE_INFOPLIST_FILE="NO",ASSETCATALOG_COMPILER_APPICON_NAME="AppIcon",MARKETING_VERSION="1.0",CURRENT_PROJECT_VERSION="1",

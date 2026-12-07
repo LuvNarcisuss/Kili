@@ -556,7 +556,11 @@ final class KiliModel: ObservableObject {
         return try await imageURL(path)
     }
     func cachedPortrait(_ path: String) -> UIImage? {
-        portraits.object(forKey: path as NSString)
+        if path.hasPrefix("artwork/") {
+            let name = String(path.dropFirst("artwork/".count))
+            return UIImage(named: name + ".jpg")
+        }
+        return portraits.object(forKey: path as NSString)
     }
 
     func portrait(_ path: String) async throws -> UIImage {

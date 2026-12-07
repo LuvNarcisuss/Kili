@@ -109,8 +109,8 @@ struct PersonView: View {
         ZStack {
             Backdrop()
             if let person {
-                ProfilePortrait(path: person.avatar) { phase in
-                    if person.avatar != nil, case .empty = phase {
+                ProfilePortrait(path: person.coverPath) { phase in
+                    if person.coverPath != nil, case .empty = phase {
                         ProgressView().accessibilityLabel("Loading profile")
                     } else {
                         GeometryReader { viewport in
@@ -123,8 +123,17 @@ struct PersonView: View {
                     }
                 }
                 .toolbar {
-                    if own { ToolbarItem(placement: .principal) { BrandTitle(style: .title2) } }
-                    else {
+                    if own {
+                        let title = ToolbarItem(placement: .topBarLeading) {
+                            BrandTitle(style: .title2)
+                                .accessibilityAddTraits(.isHeader)
+                        }
+                        if #available(iOS 26, *) {
+                            title.sharedBackgroundVisibility(.hidden)
+                        } else {
+                            title
+                        }
+                    } else {
                         ToolbarItem(placement: .topBarTrailing) {
                             Menu {
                                 if !mutual && following && !requestSent && !blocked {
@@ -200,7 +209,13 @@ struct PersonView: View {
                         .allowsHitTesting(false)
                     }
                     HStack(alignment: .bottom, spacing: 12) {
-                        if !own { AvatarFace(person: person, size: 71, image: photo) }
+                        if !own {
+                            if person.coverPath == person.avatarPath {
+                                AvatarFace(person: person, size: 71, image: photo)
+                            } else {
+                                PersonAvatar(person: person, size: 71)
+                            }
+                        }
                         VStack(alignment: .leading, spacing: 6) {
                             Text(person.name).font(.title3.weight(.semibold))
                             HStack(spacing: 14) {

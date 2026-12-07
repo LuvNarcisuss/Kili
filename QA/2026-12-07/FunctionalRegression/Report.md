@@ -64,4 +64,20 @@ Thirteen distinct issue-focused UI cases passed across the final runs. The tempo
 
 Both temporary publications used the generated QA clip. The app removed one through its own post-deletion flow. Ordinary account deletion removed the remaining QA media. Final scoped database and Storage reads found zero of the three fixture accounts, zero posts and zero files for those accounts. The separate signup completed through the UI was also absent from authentication after its deletion. Both the enrolled member and their test conversation were retained.
 
-The playback retest used the simulator. Physical speaker output, two-device audio or video, Release authentication, and Apple sandbox or production billing were outside these issue-specific regressions. The untitled-post date and ID fallback was inspected in source. Its UI regression used a captioned post.
+The playback retest used the simulator. Physical speaker output, two-device audio or video, Release authentication, and Apple sandbox or production billing were outside these issue-specific regressions. The initial deletion regression used a captioned post. The follow-up below covers the untitled fallback.
+
+## Untitled post deletion follow-up
+
+Passed on December 7, 2026, on Kili QA, iPhone 17 Pro, iOS 26.3.1 (23D8133), using the isolated build of revision `201e5e5`. An ordinary disposable account published two empty-caption videos through the hosted app service, one minute apart. XCTest operated My Posts in the installed application. Expected timestamps came from the server's creation records and were converted to the device's Asia/Shanghai time zone. Expected short IDs were the first eight characters of the respective stored UUIDs.
+
+| Grid item | Hosted creation time (UTC) | Displayed local date and time | Short ID |
+| --- | --- | --- | --- |
+| Selected right tile | 2026-12-07 07:08:03.564576 | Dec 7, 2026 at 15:08 | `001FF659` |
+| Control left tile | 2026-12-07 07:09:09.367065 | Dec 7, 2026 at 15:09 | `4FCE344E` |
+
+The right tile's trash button opened the same confirmation on both attempts. Its text identified **Untitled video · Dec 7, 2026 at 15:08 · 001FF659**. Both fields matched the selected post. [Grid](UntitledDeletion/BothPosts.png) · [Confirmation](UntitledDeletion/SelectedConfirmation.png)
+
+- **Cancel passed.** This native popover displayed a destructive button and supported dismissal by tapping outside. After dismissal, both tiles remained visible. An independent owner-scoped read found both original post IDs and all four corresponding media files. [After cancel](UntitledDeletion/AfterCancel.png)
+- **Confirm passed.** Tapping **Delete post** removed the selected tile. After a cold relaunch and account resume, only the control remained in My Posts. The service returned exactly the control ID, its video and its cover. [After relaunch](UntitledDeletion/AfterDelete.png)
+
+The control and the disposable account were then cleaned up. A final scoped read found zero accounts, posts or Storage objects for the fixture owner. The first automation attempt expected the runner's Chinese date format. The successful repeat checked the app's English presentation against the independently stored timestamp.

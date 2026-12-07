@@ -45,8 +45,8 @@ private struct KiliTabs: View {
             }
         }
         .overlay { IncomingCallHost() }
-        .task(id: model.userID.flatMap { model.person($0)?.avatar }) {
-            guard let id = model.userID, let path = model.person(id)?.avatar else { return }
+        .task(id: model.userID.flatMap { model.person($0)?.coverPath }) {
+            guard let id = model.userID, let path = model.person(id)?.coverPath else { return }
             _ = try? await model.portrait(path)
         }
         .onChange(of:phase) { _,newValue in
@@ -136,7 +136,7 @@ struct PersonAvatar: View {
     let size: CGFloat
 
     var body: some View {
-        ProfilePortrait(path: person?.avatar) { phase in
+        ProfilePortrait(path: person?.avatarPath) { phase in
             AvatarFace(person: person, size: size, image: phase.image)
         }
     }
