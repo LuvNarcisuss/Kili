@@ -218,16 +218,22 @@ private struct AssistantChatView: View {
                         if open { proxy.scrollTo("chatPlans", anchor: .top) }
                         else if let last = messages.last { proxy.scrollTo(last.id, anchor: .bottom) }
                     }
-                    .onChange(of: messages.last?.id, initial: true) { _, _ in
-                        if !showingPlans, let last = messages.last { proxy.scrollTo(last.id, anchor: .bottom) }
+                    .onChange(of: chat.record.messages.last?.id, initial: true) { _, _ in
+                        if !showingPlans, let last = chat.record.messages.last { proxy.scrollTo(last.id, anchor: .bottom) }
                     }
                 }
                 Text("By sending, you agree to share your message and recent chat context with Groq.")
                     .font(.caption).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 22)
                 HStack(spacing: 8) {
-                    TextField("Your message", text: draft, axis: .vertical)
-                        .focused($composing).lineLimit(1...4).disabled(chat.sending || queuedSend)
+                    if chat.sending || queuedSend {
+                        Text(verbatim: chat.record.draft)
+                            .lineLimit(4)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    } else {
+                        TextField("Your message", text: draft, axis: .vertical)
+                            .focused($composing).lineLimit(1...4)
+                    }
                     Button(chat.canRetry && !chat.sending ? "Retry" : "Send") { send() }
                         .font(.subheadline.bold()).padding(.horizontal, 17).padding(.vertical, 9)
                         .foregroundStyle(.white).background(.indigo.gradient, in: Capsule())
@@ -259,10 +265,12 @@ private struct AssistantChatView: View {
     }
 
     private var messageList: some View {
-        LazyVStack(spacing: 12) {
+        VStack(spacing: 12) {
             ForEach(messages) { message in
                 VStack(alignment: message.mine ? .trailing : .leading, spacing: 3) {
-                    Text(message.text)
+                    AssistantMessageText(source: message.text, mine: message.mine)
+                        .equatable()
+                        .accessibilityIdentifier(message.mine ? "assistant.prompt" : "assistant.reply")
                         .padding(12)
                         .foregroundStyle(message.mine ? Color.primary : .white)
                         .background(message.mine ? Color.white : Color.indigo,
@@ -352,6 +360,7 @@ private struct AssistantChatView: View {
             return
         }
         guard seconds > 0 else { setPlansVisible(true); return }
+        composing = false
         model.enableGroqChatForSending()
         if showingPlans { setPlansVisible(false) }
         guard activeLease else {

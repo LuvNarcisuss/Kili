@@ -219,7 +219,7 @@ struct AccountView: View {
                 try await model.signIn(email: address, password: enteredPassword)
                 submitting = false
             } catch SignInError.registrationAvailable {
-                model.notice("Use these details to sign up?", "") {
+                model.notice("Use these details to sign up?", address, onCancel: cancelRegistration) {
                     confirmRegistration(email: address, initial: enteredPassword)
                 }
             } catch {
@@ -229,10 +229,15 @@ struct AccountView: View {
         }
     }
 
+    private func cancelRegistration() {
+        submitting = false
+        focused = .email
+    }
+
     private func confirmRegistration(email: String, initial: String) {
-        model.confirmPasswords(initial: initial) { chosen, repeated in
+        model.confirmPasswords(initial: initial, onCancel: cancelRegistration) { chosen, repeated in
             guard !chosen.isEmpty, chosen.utf8.elementsEqual(repeated.utf8) else {
-                model.notice("Kili", chosen.isEmpty ? "Enter a password." : "Your passwords do not match.") {
+                model.notice("Kili", chosen.isEmpty ? "Enter a password." : "Your passwords do not match.", onCancel: cancelRegistration) {
                     confirmRegistration(email: email, initial: chosen)
                 }
                 return
@@ -255,14 +260,14 @@ private struct AccountFieldStyle: ViewModifier {
 }
 
 private enum SettingsDestination: String, CaseIterable, Identifiable {
-    case blocked = "Blocked accounts", privacy = "Privacy Policy", terms = "Terms of Service",
+    case blocked = "Blocked accounts", reports = "My reports", privacy = "Privacy Policy", terms = "Terms of Service",
          contact = "Contact Us", guidelines = "Community Guidelines", deletion = "Delete account"
     var id: Self { self }
     var icon: String {
         switch self {
         case .blocked: return "Blocked"
         case .privacy: return "Privacy"
-        case .terms, .guidelines: return "Document"
+        case .reports, .terms, .guidelines: return "Document"
         case .contact: return "Contact"
         case .deletion: return "DeletePink"
         }
@@ -311,7 +316,11 @@ struct SettingsView: View {
             Button("Cancel", role: .cancel) {}
             Button("Delete account", role: .destructive) { accountAction(delete: true) }
         } message: {
-            Text("Your profile, posts, messages and coin balance will be permanently removed.")
+            if let account = model.userID {
+                let name = model.person(account)?.name ?? "Kili member"
+                let identifier = model.accountEmail ?? account.uuidString
+                Text("\(name) (\(identifier)) will permanently lose access to Kili. Your profile, posts, messages and coin balance will be removed.")
+            }
         }
         .alert("Sign out of Kili?", isPresented: $confirmLogout) {
             Button("Cancel", role: .cancel) {}
@@ -320,6 +329,7 @@ struct SettingsView: View {
         .navigationDestination(item: $selection) { item in
             switch item {
             case .blocked: BlockedListView()
+            case .reports: ReportHistoryView()
             case .privacy: LegalView(agreement: .privacy)
             case .terms: LegalView(agreement: .terms)
             case .contact: SupportView()
@@ -336,6 +346,70 @@ struct SettingsView: View {
             defer { working = false }
             if delete { try await model.deleteAccount() }
             else { try await model.signOut() }
+        }
+    }
+}
+
+private struct ReportHistoryView: View {
+    @EnvironmentObject private var model: KiliModel
+    @State private var selection: ReportRecord?
+    @State private var withdrawing: UUID?
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 12) {
+                if model.reports.isEmpty {
+                    Text("No reports yet.").foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity).padding(.top, 40)
+                }
+                ForEach(model.reports) { report in
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text(report.kind).font(.subheadline.weight(.semibold))
+                            Spacer()
+                            Text(report.created_at, style: .date).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Text(report.title).font(.headline)
+                        Text(report.reason).font(.subheadline)
+                        if let date = report.withdrawn_at {
+                            Text("Withdrawn · \(date.formatted(date: .abbreviated, time: .shortened))")
+                                .font(.caption).foregroundStyle(.secondary)
+                                .accessibilityIdentifier("report.withdrawn.\(report.id.wire)")
+                        } else {
+                            Button("Withdraw report") { selection = report }
+                                .frame(minHeight: 44)
+                                .accessibilityIdentifier("report.withdraw.\(report.id.wire)")
+                                .disabled(withdrawing != nil)
+                        }
+                    }
+                    .padding(16).background(.white, in: RoundedRectangle(cornerRadius: 18))
+                    .contextMenu {
+                        if report.withdrawn_at == nil {
+                            Button("Withdraw report", role: .destructive) { selection = report }
+                                .disabled(withdrawing != nil)
+                        }
+                    }
+                }
+            }.padding(18)
+        }
+        .background { Backdrop() }
+        .navigationTitle("My reports").navigationBarTitleDisplayMode(.inline)
+        .refreshable {
+            do { try await model.refresh() }
+            catch { model.alert(error.localizedDescription) }
+        }
+        .alert("Withdraw this report?", isPresented: Binding(get: { selection != nil }, set: { if !$0 { selection = nil } }), presenting: selection) { report in
+            Button("Cancel", role: .cancel) {}
+            Button("Withdraw report", role: .destructive) {
+                guard withdrawing == nil else { return }
+                withdrawing = report.id
+                model.perform {
+                    defer { withdrawing = nil }
+                    try await model.withdrawReport(report)
+                }
+            }
+        } message: { report in
+            Text("The report for “\(report.title)” will be marked as withdrawn.")
         }
     }
 }

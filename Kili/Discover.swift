@@ -13,8 +13,17 @@ struct DiscoverView: View {
     @State private var searching = false
     @State private var composing = false
     @State private var refreshing = false
+    @State private var selection: UUID?
+    @State private var feedOrder: [UUID] = []
+    @State private var seen: Set<UUID> = []
 
-    private var eligible: [Clip] { model.videos.filter { topic == "For You" || $0.category == topic } }
+    private var eligible: [Clip] {
+        let filtered = model.videos.filter { topic == "For You" || $0.category == topic }
+        guard !feedOrder.isEmpty else { return filtered }
+        var byID = Dictionary(uniqueKeysWithValues: filtered.map { ($0.id, $0) })
+        let ordered = feedOrder.compactMap { byID.removeValue(forKey: $0) }
+        return ordered + filtered.filter { byID[$0.id] != nil }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
@@ -32,7 +41,12 @@ struct DiscoverView: View {
                 HStack(spacing: 8) {
                     ForEach(feedTopics, id: \.self) { item in
                         Button(item) {
-                            topic = item
+                            if topic != item {
+                                topic = item
+                                selection = nil
+                                feedOrder.removeAll()
+                                seen.removeAll()
+                            }
                         }
                         .font(.subheadline.weight(.medium)).foregroundStyle(topic == item ? .white : .secondary)
                         .padding(.horizontal, 16).padding(.vertical, 8)
@@ -43,7 +57,7 @@ struct DiscoverView: View {
                 }.padding(.horizontal, 19)
             }.scrollIndicators(.hidden)
             if !eligible.isEmpty {
-                FilmPager(clips: eligible, obscured: searching || composing || creatorProfile != nil, openProfile: { creatorProfile = $0 }, refresh: reload)
+                FilmPager(clips: eligible, obscured: searching || composing || creatorProfile != nil, selection: $selection, openProfile: { creatorProfile = $0 }, refresh: reload)
                     .id(topic)
                     .padding(.horizontal, 18).padding(.bottom, 9)
             } else {
@@ -55,7 +69,10 @@ struct DiscoverView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background { Backdrop() }
-        .overlay(alignment: .top) { if refreshing { ProgressView().padding(8).background(.regularMaterial, in: Capsule()) } }
+        .overlay(alignment: .top) { if refreshing { ProgressView().accessibilityLabel("Refreshing videos").padding(8).background(.regularMaterial, in: Capsule()) } }
+        .onChange(of: selection) { _, current in
+            if let current { seen.insert(current) }
+        }
         .navigationDestination(item: $creatorProfile) { PersonView(id: $0) }
         .navigationDestination(isPresented: $searching) { DiscoverSearch() }
         .navigationDestination(isPresented: $composing) { PublishShortFilm() }
@@ -65,10 +82,19 @@ struct DiscoverView: View {
     private func reload() { Task { await refresh() } }
     private func refresh() async {
         guard !refreshing else { return }
+        let requestedTopic = topic
         refreshing = true
         defer { refreshing = false }
         do {
-            try await model.refresh()
+            guard try await model.refreshFeed(), topic == requestedTopic else { return }
+            let ids = eligible.map(\.id)
+            guard let current = selection, let index = ids.firstIndex(of: current), ids.count > 1 else { return }
+            let alternatives = Array(ids.dropFirst(index + 1)) + Array(ids.prefix(index))
+            seen.formIntersection(ids)
+            if alternatives.allSatisfy(seen.contains) { seen = [current] }
+            let unseen = alternatives.filter { !seen.contains($0) }
+            feedOrder = unseen + alternatives.filter(seen.contains) + [current]
+            selection = feedOrder.first
         } catch { if !Task.isCancelled { model.alert(error.localizedDescription) } }
     }
 }
@@ -76,10 +102,10 @@ struct DiscoverView: View {
 private struct FilmPager: View {
     let clips: [Clip]
     let obscured: Bool
+    @Binding var selection: UUID?
     let openProfile: (UUID) -> Void
     let refresh: () -> Void
 
-    @State private var selection: UUID?
     @State private var offset: CGFloat = 0
     @State private var transition: UUID?
     @State private var pairSide: CGFloat = 1
@@ -160,8 +186,8 @@ private struct FilmPager: View {
                 let passedDistance = abs(dy) >= height * 0.25
                 let flicked = abs(dy) > 22 && dy * projected > 0 && abs(projected) > height * 0.45
                 let step = passedDistance || flicked ? (dy < 0 ? 1 : -1) : 0
-                let refreshFromTop = index == 0 && dy > 120 && (step != 0 || clips.count == 1)
-                settle(step, height: height, refreshAfter: refreshFromTop)
+                let refreshPull = dy >= max(100, min(height * 0.38, 230))
+                settle(refreshPull ? 0 : step, height: height, refreshAfter: refreshPull)
             }
     }
 
@@ -202,6 +228,13 @@ struct VideoGrid: View {
     let mode: GridMode
     @State private var deleting: Clip?
 
+    private func title(for clip: Clip) -> String {
+        let caption = clip.caption.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard caption.isEmpty else { return caption }
+        let date = clip.created_at.formatted(date: .abbreviated, time: .shortened)
+        return "Untitled video · \(date) · \(clip.id.uuidString.prefix(8))"
+    }
+
     var body: some View {
         if clips.isEmpty {
             Text(mode == .saved ? "Your saved videos will appear here." : "No posts yet.")
@@ -219,16 +252,16 @@ struct VideoGrid: View {
                                 .overlay(alignment: .bottomLeading) {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(model.person(clip.author)?.name ?? "Creator").font(.caption.weight(.semibold))
-                                        Text(clip.caption).font(.caption2).lineLimit(2)
+                                        Text(title(for: clip)).font(.caption2).lineLimit(2)
                                     }.foregroundStyle(.white).padding(9).frame(maxWidth: .infinity, alignment: .leading)
                                         .background(LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .top, endPoint: .bottom))
                                 }.clipShape(RoundedRectangle(cornerRadius: 12))
-                        }.buttonStyle(.plain).accessibilityLabel("Play \(clip.caption)")
+                        }.buttonStyle(.plain).accessibilityLabel("Play \(title(for: clip))")
                         if mode != .publicPosts {
                             feedButton("Remove", label: mode == .saved ? "Remove from Saved" : "Delete post", size: 26) {
                                 if mode == .saved { model.perform { try await model.toggleSave(clip) } }
                                 else { deleting = clip }
-                            }
+                            }.accessibilityIdentifier("video.remove.\(clip.id.uuidString)")
                         }
                     }
                 }
@@ -236,7 +269,9 @@ struct VideoGrid: View {
             .confirmationDialog("Delete this post?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { clip in
                 Button("Delete post", role: .destructive) { model.perform { try await model.deleteVideo(clip) } }
                 Button("Cancel", role: .cancel) {}
-            } message: { _ in Text("This removes the video from Kili and cannot be undone.") }
+            } message: { clip in
+                Text("“\(title(for: clip))” will be removed from Kili. This cannot be undone.")
+            }
         }
     }
 }
@@ -353,17 +388,20 @@ private struct FilmCard: View {
                 LinearGradient(stops: [.init(color: .clear, location: 0.36), .init(color: .black.opacity(0.12), location: 0.57), .init(color: .black.opacity(0.8), location: 1)], startPoint: .top, endPoint: .bottom)
                     .allowsHitTesting(false)
                 if active {
-                    Button {
-                        if failed { revision += 1 } else { playback.toggle() }
-                    } label: {
-                        Color.clear.contentShape(Rectangle())
-                            .overlay {
-                                if !playback.playing && !typing { AssetIcon("Play", size: 43) }
-                            }
-                    }.buttonStyle(.plain).accessibilityLabel(failed ? "Retry playback" : playback.playing ? "Pause video" : "Play video")
+                    if !playback.playing && !typing {
+                        AssetIcon("Play", size: 43).allowsHitTesting(false).accessibilityHidden(true)
+                    }
                     VStack {
-                        Spacer(minLength: 0)
-                        if proxy.size.height > 300 || !typing { metadata }
+                        ZStack(alignment: .bottomLeading) {
+                            Button {
+                                if failed { revision += 1 } else { playback.toggle() }
+                            } label: {
+                                Color.clear.contentShape(Rectangle())
+                            }.buttonStyle(.plain)
+                                .accessibilityLabel(failed ? "Retry playback" : playback.playing ? "Pause video" : "Play video")
+                                .accessibilityIdentifier("video.playback.\(clip.id.uuidString)")
+                            if proxy.size.height > 300 || !typing { metadata }
+                        }
                         transport
                         quickComposer
                     }.padding(12)
@@ -415,14 +453,13 @@ private struct FilmCard: View {
             Button(saved ? "Remove from Saved" : "Save") {
                 if model.requireAccount() { model.perform { try await model.toggleSave(clip) } }
             }
-            if clip.shareable {
-                Button("Download video") {
-                    model.perform {
-                        guard let actual = model.videos.first(where: { $0.id == clip.id && $0.shareable }) else { throw KiliFailure("Downloads are turned off for this post.") }
-                        let url = try await model.mediaURL(actual)
-                        try await saveFilmToPhotos(from: url)
-                        model.notice("Video saved", "Find this video in Photos.")
-                    }
+            Button(clip.shareable ? "Download video" : "Download video (restricted)") {
+                model.perform {
+                    guard let actual = model.videos.first(where: { $0.id == clip.id }) else { throw KiliFailure("This post is no longer available.") }
+                    guard actual.shareable else { throw KiliFailure("The creator turned off downloads for this video.") }
+                    let url = try await model.mediaURL(actual)
+                    try await saveFilmToPhotos(from: url)
+                    model.notice("Video saved", "Find this video in Photos.")
                 }
             }
             if clip.author != model.userID {
@@ -474,11 +511,13 @@ private struct FilmCard: View {
                 if model.requireAccount() { model.perform { try await model.toggleLike(clip) } }
             }
             railAction("Comment", label: "Comments", count: discussion.count) { sheet = .comments }
-            if clip.shareable {
-                railAction("Forward", label: "Forward to a friend", count: clip.share_count) {
+            railAction("Forward", label: clip.shareable ? "Forward to a friend" : "Forward to a friend (restricted)", count: clip.shareable ? clip.share_count : nil) {
+                if clip.shareable {
                     if model.requireAccount() { sheet = .recipients }
+                } else {
+                    model.alert("The creator turned off forwarding for this video.")
                 }
-            }
+            }.opacity(clip.shareable ? 1 : 0.65)
             railAction("Info", label: "Post options", count: nil) { actions = true }
         }.foregroundStyle(.white)
     }
@@ -542,6 +581,7 @@ private func railAction(_ art: String, label: String, count: Int?, action: @esca
 private func feedButton(_ art: String, label: String, size: CGFloat, action: @escaping () -> Void) -> some View {
     Button(action: action) {
         Image(art).resizable().scaledToFit().frame(width: size, height: min(size, 35)).frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
     }.buttonStyle(.plain).accessibilityLabel(label)
 }
 
@@ -746,8 +786,14 @@ struct ReportSheet: View {
                             Spacer()
                             Circle().fill(item == reason ? violet : Color.clear)
                                 .overlay(Circle().stroke(violet.opacity(0.55))).frame(width: 17, height: 17)
-                        }.padding(13).background(.white, in: RoundedRectangle(cornerRadius: 15))
-                    }.buttonStyle(.plain)
+                        }
+                        .padding(13)
+                        .frame(minHeight: 44)
+                        .background(.white, in: RoundedRectangle(cornerRadius: 15))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(reason == item ? .isSelected : [])
                 }
                 TextField("Additional details (optional)", text: $details, axis: .vertical).lineLimit(2...5).padding(13)
                     .background(.white, in: RoundedRectangle(cornerRadius: 15))

@@ -13,15 +13,8 @@ import Security
 
 @MainActor
 enum SimulatorPurchaseProof {
-    private(set) static var enabled = ProcessInfo.processInfo.environment["KILI_XCODE_STORE"] == "1"
     static let bundleID = "app.kili.ios"
-
-    static func detectStore() async {
-        guard !enabled, ProcessInfo.processInfo.environment["KILI_XCODE_STORE"] == nil,
-              let result = try? await AppTransaction.shared, case let .verified(app) = result,
-              app.bundleID == bundleID else { return }
-        enabled = app.environment == .xcode
-    }
+    static let enabled = Bundle.main.bundleIdentifier == bundleID && ProcessInfo.processInfo.environment["KILI_XCODE_STORE"] == "1"
 
     private static func deviceKey() throws -> P256.Signing.PrivateKey {
         guard Bundle.main.bundleIdentifier == bundleID else { throw KiliFailure("This installation cannot verify purchases.") }

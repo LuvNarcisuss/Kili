@@ -4,7 +4,11 @@ import SwiftUI
 @MainActor
 final class KiliModel: ObservableObject {
     @Published private(set) var entry: EntryStage = .welcome
-    @Published private(set) var userID: UUID?
+    private(set) var accountEmail: String?
+    @Published private(set) var userID: UUID? {
+        didSet { if oldValue != userID { inboxPreferences = InboxPreferences(account: userID) } }
+    }
+    @Published private var inboxPreferences = InboxPreferences()
     @Published private(set) var profiles: [Person] = []
     @Published private(set) var videos: [Clip] = []
     @Published private(set) var likes: [Reaction] = []
@@ -37,6 +41,7 @@ final class KiliModel: ObservableObject {
     private var latestInbox = 0
     private var nextWalletRead = 0
     private var appliedWalletRead = 0
+    @Published private(set) var reports: [ReportRecord] = []
     private(set) var reportedVideos = Set<UUID>()
     private var pendingActions = Set<String>()
     private let portraits: NSCache<NSString, UIImage> = {
@@ -61,7 +66,9 @@ final class KiliModel: ObservableObject {
         guard let me = userID else { return [] }
         let outgoing = Set(follows.filter { $0.actor == me }.map(\.person))
         let incoming = Set(follows.filter { $0.person == me }.map(\.actor))
-        return profiles.filter { outgoing.contains($0.id) && incoming.contains($0.id) && !$0.editorial }
+        let blocked = Set(blocks.filter { $0.actor == me }.map(\.person))
+        let mutual = outgoing.intersection(incoming).subtracting(blocked)
+        return profiles.filter { mutual.contains($0.id) }
     }
     func person(_ id: UUID) -> Person? { profiles.first { $0.id == id } }
     private func client() throws -> KiliAPI {
@@ -72,8 +79,8 @@ final class KiliModel: ObservableObject {
         return id
     }
     func alert(_ message: String) { notices.show("Kili", message:message) }
-    func notice(_ title: String,_ message: String,onOK: (() -> Void)? = nil) {
-        notices.show(title,message:message,action:onOK)
+    func notice(_ title: String,_ message: String,onCancel: (() -> Void)? = nil,onOK: (() -> Void)? = nil) {
+        notices.show(title,message:message,onCancel:onCancel,action:onOK)
     }
     func walletNotice(_ title: String, _ message: String, for account: UUID) {
         let session = generation
@@ -92,7 +99,7 @@ final class KiliModel: ObservableObject {
     }
     @discardableResult func requireAccount() -> Bool {
         guard userID == nil else { return true }
-        notices.show("Sign in to continue",message:"Use your Kili account for this action.",button:"Sign in",cancel:true) { self.beginSignIn() }
+        notices.show("Sign in to continue",message:"Use your Kili account for this action.",button:"Sign in",onCancel:{}) { self.beginSignIn() }
         return false
     }
     func beginSignIn() {
@@ -139,8 +146,8 @@ final class KiliModel: ObservableObject {
                                           json: ["email": email, "password": password])
         try await finishAuthentication(data, service: service, registered: false)
     }
-    func confirmPasswords(initial: String, onConfirm: @escaping (String, String) -> Void) {
-        notices.confirmPasswords(initial: initial, onConfirm: onConfirm)
+    func confirmPasswords(initial: String, onCancel: @escaping () -> Void, onConfirm: @escaping (String, String) -> Void) {
+        notices.confirmPasswords(initial: initial, onCancel: onCancel, onConfirm: onConfirm)
     }
     private func finishAuthentication(_ data: Data, service: KiliAPI, registered: Bool) async throws {
         let session = try KiliAPI.decode(LoginSession.self, data)
@@ -159,14 +166,12 @@ final class KiliModel: ObservableObject {
         assistantConversations.removeAll()
         credentials = auth
         generation = UUID()
+        accountEmail = session.user.email
         userID = session.user.id
-        #if DEBUG && targetEnvironment(simulator)
-        await SimulatorPurchaseProof.detectStore()
-        guard userID == session.user.id else { return }
-        #endif
         profiles = rows
         entry = .main
         if registered { notice("Registration successful", "") }
+        Task { try? await self.cleanRetiredAvatars(service, owner: session.user.id) }
         do { try await refresh() } catch { alert(error.localizedDescription) }
         #if DEBUG && targetEnvironment(simulator)
         if SimulatorPurchaseProof.enabled, userID == session.user.id {
@@ -191,6 +196,8 @@ final class KiliModel: ObservableObject {
         let account = try identity()
         _ = try await client().call("functions/v1/delete-account",method:"POST",json:["confirm":true])
         try await closeAccount()
+        UserDefaults.standard.removeObject(forKey: "inbox.preferences." + account.uuidString)
+        UserDefaults.standard.removeObject(forKey: "inbox.hidden." + account.uuidString)
         UserDefaults.standard.removeObject(forKey: groqSharingKey(for: account))
         UserDefaults.standard.removeObject(forKey: "assistant.lastTopic." + account.uuidString)
         do { try FileManager.default.removeItem(at: AssistantConversation.directory(for: account)) }
@@ -203,19 +210,24 @@ final class KiliModel: ObservableObject {
         assistantConversations.removeAll()
         generation = UUID()
         hasLoadedInbox = false
+        accountEmail = nil
         userID = nil
         profiles = []; videos = []; comments = []; follows = []; likes = []; bookmarks = []
         blocks = []; requests = []; messages = []; calls = []; coins = 0; seconds = 0; passUntil = nil
         for request in portraitRequests.values { request.cancel() }
         portraitRequests.removeAll()
         portraits.removeAllObjects()
-        signedImages = [:]; pendingActions.removeAll(); reportedVideos.removeAll()
+        signedImages = [:]; pendingActions.removeAll(); reportedVideos.removeAll(); reports.removeAll()
         entry = .welcome
         do { try SessionVault.clear() }
         catch { alert("Your session closed, but this iPhone could not remove the saved sign-in. Unlock the device and try again.") }
     }
 
     func refresh() async throws {
+        _ = try await refreshFeed()
+    }
+
+    func refreshFeed() async throws -> Bool {
         let owner = generation
         latestRefresh += 1
         let ticket = latestRefresh
@@ -237,13 +249,15 @@ final class KiliModel: ObservableObject {
             async let r: [Relation] = api.rows("requests",["order":"actor.asc,person.asc"])
             async let m: [ChatMessage] = api.rows("messages",["order":"created_at.asc,id.asc"])
             async let w: [WalletRecord] = api.rows("wallets",["actor":"eq."+me.wire])
-            async let v: [ReportRecord] = api.rows("reports",["select":"kind,subject","order":"id.asc"])
+            async let v: [ReportRecord] = api.rows("report_history",["actor":"eq."+me.wire,"order":"created_at.desc,id.desc"])
             (saves,excluded,invitations,inbox,balance,reported) = try await (a,b,r,m,w,v)
         }
         let results = try await (people,clips,hearts,notes,following)
-        guard owner == generation, ticket == latestRefresh else { return }
-        reportedVideos = Set(reported.filter { $0.kind == "Video" }.map(\.subject))
-        let hiddenNotes = Set(reported.filter { $0.kind == "Comment" }.map(\.subject))
+        guard owner == generation, ticket == latestRefresh else { return false }
+        reports = reported
+        let activeReports = reported.filter { $0.withdrawn_at == nil }
+        reportedVideos = Set(activeReports.filter { $0.kind == "Video" }.map(\.subject))
+        let hiddenNotes = Set(activeReports.filter { $0.kind == "Comment" }.map(\.subject))
         let blockedPeople = Set(excluded.map(\.person))
         videos = results.1.filter { !reportedVideos.contains($0.id) && !blockedPeople.contains($0.author) }
         likes = results.2
@@ -258,6 +272,7 @@ final class KiliModel: ObservableObject {
             hasLoadedInbox = true
         }
         if let wallet = balance.first { applyWallet(wallet, read: walletTicket) }
+        return true
     }
 
     func refreshWallet() async throws {
@@ -338,11 +353,19 @@ final class KiliModel: ObservableObject {
     }
     func toggleLike(_ clip:Clip) async throws { try await reaction("likes",clip:clip,current:likes) }
     func toggleSave(_ clip:Clip) async throws { try await reaction("bookmarks",clip:clip,current:bookmarks) }
-    func toggleFollow(_ person:UUID) async throws {
-        try await mutate("follow"+person.wire) { api,me in
-            if follows.contains(where:{ $0.actor == me && $0.person == person }) {
-                try await api.remove("follows",["actor":"eq."+me.wire,"person":"eq."+person.wire])
-            } else { try await api.add("follows",["actor":me.wire,"person":person.wire],ignoreDuplicates:true) }
+    func toggleFollow(_ person: UUID) async throws {
+        if follows.contains(where: { $0.actor == userID && $0.person == person }) {
+            try await unfollow(person)
+        } else {
+            try await mutate("follow" + person.wire) { api, me in
+                try await api.add("follows", ["actor": me.wire, "person": person.wire], ignoreDuplicates: true)
+            }
+        }
+    }
+
+    func unfollow(_ person: UUID) async throws {
+        try await mutate("follow" + person.wire) { api, me in
+            try await api.remove("follows", ["actor": "eq." + me.wire, "person": "eq." + person.wire])
         }
     }
     func requestFriend(_ id:UUID) async throws {
@@ -372,8 +395,18 @@ final class KiliModel: ObservableObject {
         }
         notice("Account blocked", "\(name) has been blocked.")
     }
-    func unblock(_ id:UUID) async throws {
-        try await mutate("block"+id.wire) { api,me in try await api.remove("blocks",["actor":"eq."+me.wire,"person":"eq."+id.wire]) }
+    func confirmUnblock(_ person: Person) {
+        guard let account = userID else { return }
+        let relation = Relation(actor: account, person: person.id)
+        notices.show("Unblock \(person.name)?", message: "To chat again, you’ll need to follow each other.", button: "Unblock",
+                     onCancel: {}, canPresent: { self.userID == account && self.blocks.contains(relation) }) {
+            self.perform {
+                guard self.userID == account, self.blocks.contains(relation) else { return }
+                try await self.mutate("block" + person.id.wire) { api, me in
+                    try await api.remove("blocks", ["actor": "eq." + me.wire, "person": "eq." + person.id.wire])
+                }
+            }
+        }
     }
     func comment(_ text:String,on video:UUID,id:UUID = UUID()) async throws {
         try await mutate("comment"+video.wire) { api,me in
@@ -386,7 +419,11 @@ final class KiliModel: ObservableObject {
         try await mutate("remove"+id.wire) { api,me in try await api.remove("comments",["id":"eq."+id.wire,"actor":"eq."+me.wire]) }
     }
     func report(_ kind: String, subject: UUID, reason: String, onReported: @escaping () -> Void = {}) async throws {
+        var receipt: ReportRecord?
         try await mutate("report" + kind + subject.wire, onSaved: { _ in
+            if let receipt, !self.reports.contains(where: { $0.id == receipt.id }) {
+                self.reports.insert(receipt, at: 0)
+            }
             onReported()
             if kind == "Video" {
                 self.reportedVideos.insert(subject)
@@ -395,11 +432,31 @@ final class KiliModel: ObservableObject {
                 self.comments.removeAll { $0.id == subject }
             }
         }) { api, me in
-            _ = try await api.call("rest/v1/reports", method: "POST", query: ["on_conflict": "actor,subject,kind"],
-                                   json: ["id": UUID().wire, "actor": me.wire, "kind": kind, "subject": subject.wire, "reason": reason],
-                                   headers: ["Prefer": "resolution=ignore-duplicates,return=minimal"])
+            let data = try await api.call("rest/v1/reports", method: "POST", query: ["on_conflict": "actor,subject,kind"],
+                                          json: ["id": UUID().wire, "actor": me.wire, "kind": kind, "subject": subject.wire, "reason": reason],
+                                          headers: ["Prefer": "resolution=ignore-duplicates,return=representation"])
+            receipt = try KiliAPI.decode([ReportRecord].self, data).first
+            if receipt == nil {
+                let existing: [ReportRecord] = try await api.rows("reports", ["actor": "eq." + me.wire,
+                    "kind": "eq." + kind, "subject": "eq." + subject.wire])
+                guard let active = existing.first else { throw KiliFailure("Refresh your reports and try again.") }
+                receipt = active
+            }
         }
         notice("Report received", "Your report is on file.")
+    }
+
+    func withdrawReport(_ report: ReportRecord) async throws {
+        var withdrawnAt: Date?
+        try await mutate("report" + report.kind + report.subject.wire, onSaved: { _ in
+            if let index = self.reports.firstIndex(where: { $0.id == report.id }) {
+                self.reports[index].withdrawn_at = withdrawnAt
+            }
+        }) { api, _ in
+            let data = try await api.call("rest/v1/rpc/withdraw_report", method: "POST", json: ["p_report": report.id.wire])
+            withdrawnAt = try KiliAPI.decode(Date.self, data)
+        }
+        notice("Report withdrawn", "Your report history has been updated.")
     }
     func send(to person:UUID,text:String,video:UUID? = nil,id:UUID = UUID()) async throws {
         try await mutate("send"+person.wire) { api,me in
@@ -410,11 +467,83 @@ final class KiliModel: ObservableObject {
             try await api.add("messages",values)
         }
     }
-    func markRead(from actor:UUID) async throws {
+    func inboxThreads(matching search: String = "") -> [InboxThread] {
+        guard let me = userID else { return [] }
+        var threads: [UUID: InboxThread] = [:]
+        let matchingNames = search.isEmpty ? Set<UUID>() : Set(profiles.filter { $0.name.localizedCaseInsensitiveContains(search) }.map(\.id))
+        for message in messages where message.actor == me || message.person == me {
+            let peer = message.actor == me ? message.person : message.actor
+            let key = peer.uuidString
+            if let cutoff = inboxPreferences.hiddenThrough[key], message.created_at.timeIntervalSince1970 <= cutoff { continue }
+            var thread = threads[peer] ?? InboxThread(id: peer, latest: message, pinned: inboxPreferences.pinned.contains(key),
+                                                      markedUnread: inboxPreferences.markedUnread.contains(key))
+            if message.isNewer(than: thread.latest) { thread.latest = message }
+            if message.person == me && message.read_at == nil { thread.unreadCount += 1 }
+            if !search.isEmpty, !matchingNames.contains(peer), message.preview.localizedCaseInsensitiveContains(search),
+               thread.matchingMessage.map({ message.isNewer(than: $0) }) ?? true {
+                thread.matchingMessage = message
+            }
+            threads[peer] = thread
+        }
+        return threads.values.filter {
+            search.isEmpty || matchingNames.contains($0.id) || $0.matchingMessage != nil
+        }.sorted {
+            if $0.pinned != $1.pinned { return $0.pinned }
+            if $0.previewMessage.created_at != $1.previewMessage.created_at { return $0.previewMessage.created_at > $1.previewMessage.created_at }
+            return $0.id.uuidString < $1.id.uuidString
+        }
+    }
+
+    private func updateInboxPreferences(_ change: (inout InboxPreferences) -> Void) {
+        guard let account = userID else { return }
+        var updated = inboxPreferences
+        change(&updated)
+        updated.save(for: account)
+        inboxPreferences = updated
+    }
+
+    func setPinned(_ pinned: Bool, for peer: UUID) {
+        updateInboxPreferences {
+            if pinned { $0.pinned.insert(peer.uuidString) } else { $0.pinned.remove(peer.uuidString) }
+        }
+    }
+
+    func markUnread(from peer: UUID) {
+        updateInboxPreferences { $0.markedUnread.insert(peer.uuidString) }
+    }
+
+    func deleteFromInbox(_ thread: InboxThread) {
+        let key = thread.id.uuidString
+        updateInboxPreferences {
+            $0.hiddenThrough[key] = max($0.hiddenThrough[key] ?? 0, thread.latest.created_at.timeIntervalSince1970)
+            $0.pinned.remove(key)
+            $0.markedUnread.remove(key)
+        }
+    }
+
+    func markRead(from actor: UUID) async throws {
         let me = try identity()
-        guard messages.contains(where: { $0.actor == actor && $0.person == me && $0.read_at == nil }) else { return }
-        try await mutate("read"+actor.wire) { api,me in
-            try await api.change("messages",["actor":"eq."+actor.wire,"person":"eq."+me.wire,"read_at":"is.null"],["read_at":ISO8601DateFormatter().string(from:Date())])
+        let owner = generation
+        if inboxPreferences.markedUnread.contains(actor.uuidString) {
+            updateInboxPreferences { $0.markedUnread.remove(actor.uuidString) }
+        }
+        let ids = messages.filter { $0.actor == actor && $0.person == me && $0.read_at == nil }.map(\.id)
+        guard !ids.isEmpty else { return }
+        let api = try client()
+        let readAt = Date()
+        let timestamp = ISO8601DateFormatter().string(from: readAt)
+        // Limit receipts to messages present when the conversation was marked read.
+        for start in stride(from: 0, to: ids.count, by: 80) {
+            let batch = Set(ids[start..<min(start + 80, ids.count)])
+            try Task.checkCancellation()
+            guard owner == generation else { throw CancellationError() }
+            try await api.change("messages", ["actor": "eq." + actor.wire, "person": "eq." + me.wire, "read_at": "is.null",
+                                              "id": "in.(" + batch.map(\.wire).joined(separator: ",") + ")"], ["read_at": timestamp])
+            guard owner == generation else { throw CancellationError() }
+            latestInbox += 1
+            var updated = messages
+            for i in updated.indices where batch.contains(updated[i].id) && updated[i].read_at == nil { updated[i].read_at = readAt }
+            messages = updated
         }
     }
     func submitSupport(_ body:String) async throws {
@@ -466,15 +595,36 @@ final class KiliModel: ObservableObject {
         signedImages[path] = (url,Date().addingTimeInterval(1500))
         return url
     }
+    private func cleanRetiredAvatars(_ api: KiliAPI, owner: UUID) async throws {
+        struct RetiredImage: Decodable { let path: String }
+        let response = try await api.call("rest/v1/rpc/kili_retired_avatars", method: "POST", json: [:])
+        let paths = try KiliAPI.decode([RetiredImage].self, response).map(\.path)
+        guard !paths.isEmpty, userID == owner else { return }
+        for path in paths {
+            portraitRequests[path]?.cancel()
+            portraits.removeObject(forKey: path as NSString)
+            signedImages[path] = nil
+        }
+        _ = try await api.call("storage/v1/object/kili-media", method: "DELETE", json: ["prefixes": paths])
+        _ = try await api.call("rest/v1/rpc/kili_finish_avatar_cleanup", method: "POST", json: ["paths": paths])
+    }
+
     func updateProfile(name:String,bio:String,avatar:Data?,removeAvatar:Bool) async throws {
         try await mutate("editProfile") { api,me in
             var values:[String:Any] = ["name":name,"bio":bio]
             if let avatar {
-                let path = me.wire + "/" + UUID().wire + ".jpg"
+                let reservation = try await api.call("rest/v1/rpc/kili_reserve_avatar", method: "POST", json: [:])
+                let path = try KiliAPI.decode(String.self, reservation)
                 _ = try await api.call("storage/v1/object/kili-media/"+path,method:"POST",data:avatar,contentType:"image/jpeg")
                 values["avatar"] = path
             } else if removeAvatar { values["avatar"] = NSNull() }
             try await api.change("profiles",["id":"eq."+me.wire],values)
+            do { try await cleanRetiredAvatars(api, owner: me) }
+            catch {
+                if userID == me {
+                    alert("Your profile was saved. Kili will retry picture cleanup when you next open your account.")
+                }
+            }
         }
     }
     func publish(file:URL,cover:Data,caption:String,category:String,shareable:Bool,id:UUID) async throws {

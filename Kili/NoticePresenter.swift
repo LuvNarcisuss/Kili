@@ -6,24 +6,24 @@ final class NoticePresenter {
         let title:String
         let message:String
         let button:String
-        let cancel:Bool
+        let onCancel: (() -> Void)?
         var canPresent: () -> Bool = { true }
         let configure: ((UIAlertController) -> Void)?
         let action: (UIAlertController) -> Void
     }
     private var queue = [Notice]()
     private var current:Notice?
-    func show(_ title:String,message:String,button:String = "OK",cancel:Bool = false,
+    func show(_ title:String,message:String,button:String = "OK",onCancel: (() -> Void)? = nil,
               canPresent: @escaping () -> Bool = { true }, action:(() -> Void)? = nil) {
         guard canPresent() else { return }
         queue.removeAll { !$0.canPresent() }
         if current?.title == title && current?.message == message { return }
         if queue.contains(where:{ $0.title == title && $0.message == message }) { return }
-        queue.append(Notice(title:title,message:message,button:button,cancel:cancel,canPresent:canPresent,configure:nil,action:{ _ in action?() }))
+        queue.append(Notice(title:title,message:message,button:button,onCancel:onCancel,canPresent:canPresent,configure:nil,action:{ _ in action?() }))
         presentNext()
     }
-    func confirmPasswords(initial: String, onConfirm: @escaping (String, String) -> Void) {
-        let prompt = Notice(title: "Confirm password", message: "", button: "Confirm", cancel: false, configure: { dialog in
+    func confirmPasswords(initial: String, onCancel: @escaping () -> Void, onConfirm: @escaping (String, String) -> Void) {
+        let prompt = Notice(title: "Confirm password", message: "", button: "Confirm", onCancel: onCancel, configure: { dialog in
             for (label, value) in [("Password", initial), ("Confirm password", "")] {
                 dialog.addTextField { field in
                     field.placeholder = label
@@ -59,11 +59,11 @@ final class NoticePresenter {
         func finish(_ dialog: UIAlertController, _ perform:Bool) {
             DispatchQueue.main.asyncAfter(deadline:.now()+0.35) { [weak self] in
                 self?.current = nil
-                if perform { info.action(dialog) }
+                if perform { info.action(dialog) } else { info.onCancel?() }
                 self?.presentNext()
             }
         }
-        if info.cancel { dialog.addAction(UIAlertAction(title:"Cancel",style:.cancel) { [weak dialog] _ in if let dialog { finish(dialog, false) } }) }
+        if info.onCancel != nil { dialog.addAction(UIAlertAction(title:"Cancel",style:.cancel) { [weak dialog] _ in if let dialog { finish(dialog, false) } }) }
         dialog.addAction(UIAlertAction(title:info.button,style:.default) { [weak dialog] _ in if let dialog { finish(dialog, true) } })
         controller.present(dialog,animated:true)
     }

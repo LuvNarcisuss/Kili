@@ -4,7 +4,10 @@ import Security
 enum SignInError: Error { case registrationAvailable }
 
 struct LoginSession: Codable {
-    struct Identity: Codable { let id: UUID }
+    struct Identity: Codable {
+        let id: UUID
+        let email: String?
+    }
     let access_token: String
     let refresh_token: String
     let expires_at: Double

@@ -62,7 +62,7 @@ private struct KiliTabs: View {
                 } label: {
                     ZStack(alignment:.topTrailing) {
                         AssetIcon(tab.rawValue + (selection == tab ? "On" : "Off"),size:29)
-                        let count = model.messages.filter { $0.person == model.userID && $0.read_at == nil }.count
+                        let count = tab == .Messages ? model.inboxThreads().reduce(0) { $0 + $1.badgeCount } : 0
                         if tab == .Messages && count > 0 {
                             Text(count > 99 ? "99+" : String(count)).font(.caption2.bold()).foregroundStyle(.white)
                                 .padding(.horizontal,4).background(.pink,in:Capsule()).offset(x:10,y:-5)
@@ -150,7 +150,6 @@ struct AvatarFace: View {
     var body: some View {
         ZStack {
             if let image { image.resizable().scaledToFill() }
-            else if person?.editorial == true { Image("BrandMark").resizable().scaledToFill() }
             else {
                 KiliStyle.gradient
                 Text(person.map { String($0.name.prefix(1)) } ?? "")

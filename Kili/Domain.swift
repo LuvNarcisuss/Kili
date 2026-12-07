@@ -11,7 +11,6 @@ struct Person: Decodable, Identifiable, Hashable {
     var name: String
     var bio: String
     var avatar: String?
-    var editorial: Bool
 }
 struct Clip: Decodable, Identifiable, Hashable {
     let id: UUID
@@ -32,7 +31,47 @@ struct Remark: Decodable, Identifiable, Hashable {
 }
 struct ChatMessage: Decodable, Identifiable, Hashable {
     let id: UUID; let actor: UUID; let person: UUID; let body: String
-    let video: UUID?; let created_at: Date; let read_at: Date?
+    let video: UUID?; let created_at: Date; var read_at: Date?
+
+    var preview: String { video != nil || body.isEmpty ? "Shared a post" : body }
+
+    func isNewer(than other: ChatMessage) -> Bool {
+        if created_at != other.created_at { return created_at > other.created_at }
+        return id.uuidString > other.id.uuidString
+    }
+}
+
+struct InboxThread: Identifiable {
+    let id: UUID
+    var latest: ChatMessage
+    let pinned: Bool
+    let markedUnread: Bool
+    var unreadCount = 0
+    var matchingMessage: ChatMessage?
+    var previewMessage: ChatMessage { matchingMessage ?? latest }
+    var badgeCount: Int { max(unreadCount, markedUnread ? 1 : 0) }
+}
+
+struct InboxPreferences {
+    var pinned: Set<String> = []
+    var markedUnread: Set<String> = []
+    var hiddenThrough: [String: Double] = [:]
+
+    init(account: UUID? = nil) {
+        guard let account else { return }
+        let defaults = UserDefaults.standard
+        let saved = defaults.dictionary(forKey: "inbox.preferences." + account.uuidString)
+        pinned = Set(saved?["pinned"] as? [String] ?? [])
+        markedUnread = Set(saved?["markedUnread"] as? [String] ?? [])
+        hiddenThrough = saved?["hiddenThrough"] as? [String: Double]
+            ?? defaults.dictionary(forKey: "inbox.hidden." + account.uuidString) as? [String: Double] ?? [:]
+    }
+
+    func save(for account: UUID) {
+        UserDefaults.standard.set(["pinned": Array(pinned), "markedUnread": Array(markedUnread),
+                                   "hiddenThrough": hiddenThrough] as [String: Any],
+                                  forKey: "inbox.preferences." + account.uuidString)
+    }
 }
 struct CallRecord: Decodable, Identifiable, Hashable {
     let id: UUID; let actor: UUID; let person: UUID; let offer: String
@@ -44,7 +83,19 @@ struct WalletRecord: Decodable {
     let seconds: Int
     let ai_pass_until: Date?
 }
-struct ReportRecord: Decodable { let kind: String; let subject: UUID }
+struct ReportRecord: Decodable, Identifiable {
+    let id: UUID
+    let kind: String
+    let subject: UUID
+    let subject_label: String
+    let reason: String
+    let created_at: Date
+    var withdrawn_at: Date?
+
+    var title: String {
+        subject_label.isEmpty ? "\(kind) · \(subject.uuidString.prefix(8))" : subject_label
+    }
+}
 enum EntryStage { case welcome, returning, account, main }
 
 extension UUID {

@@ -46,13 +46,14 @@ private struct BrandTitle: View {
 }
 
 private struct InboxUpdates: ViewModifier {
+    var enabled = true
     @EnvironmentObject private var model: KiliModel
     @Environment(\.scenePhase) private var phase
     @State private var lastFailure: String?
 
     func body(content: Content) -> some View {
         content.task(id: "\(model.userID?.uuidString ?? "")-\(phase == .active)") {
-            guard let owner = model.userID, phase == .active else { return }
+            guard enabled, let owner = model.userID, phase == .active else { return }
             while !Task.isCancelled && model.userID == owner {
                 do {
                     try await model.refreshInbox()
@@ -126,13 +127,16 @@ struct PersonView: View {
                     else {
                         ToolbarItem(placement: .topBarTrailing) {
                             Menu {
-                                if !mutual && following && !requestSent && !blocked && !person.editorial {
+                                if !mutual && following && !requestSent && !blocked {
                                     Button("Request to connect") { model.perform { try await model.requestFriend(id) } }
                                 }
                                 if requestSent { Text("Request sent") }
+                                if mutual {
+                                    Button("Unfollow") { model.perform { try await model.unfollow(id) } }
+                                }
                                 Button("Report profile") { if model.requireAccount() { report = true } }
                                 if blocked {
-                                    Button("Unblock") { model.perform { try await model.unblock(id) } }
+                                    Button("Unblock") { model.confirmUnblock(person) }
                                 } else { Button("Block", role: .destructive) { if model.requireAccount() { showBlock = true } } }
                             } label: { AssetIcon("More", size: 24) }.accessibilityLabel("Profile actions")
                         }
@@ -146,6 +150,7 @@ struct PersonView: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
+        .modifier(InboxUpdates(enabled: !own))
         .confirmationDialog("Block this person?", isPresented: $showBlock, titleVisibility: .visible) {
             Button("Block", role: .destructive) { model.perform { try await model.block(id) { dismiss() } } }
         } message: { Text("You will stop following each other and can no longer message or call.") }
@@ -166,8 +171,6 @@ struct PersonView: View {
                         Group {
                             if let photo {
                                 photo.resizable().scaledToFill()
-                            } else if person.editorial {
-                                Image("BrandMark").resizable().scaledToFill().opacity(0.72)
                             } else {
                                 ZStack {
                                     EllipticalGradient(colors: [.cyan.opacity(0.22), .clear],
@@ -184,7 +187,7 @@ struct PersonView: View {
                             ], startPoint: .top, endPoint: .bottom)
                         }
                         .overlay {
-                            if photo == nil && !person.editorial {
+                            if photo == nil {
                                 Image("ProfileOn").resizable().scaledToFit().frame(width: 62, height: 62)
                                     .frame(width: 94, height: 94)
                                     .background(.white.opacity(0.62), in: Circle())
@@ -213,6 +216,8 @@ struct PersonView: View {
                         if own {
                             NavigationLink { EditPersonView(person: person) } label: { AssetIcon("Edit", size: 39) }
                                 .accessibilityLabel("Edit profile")
+                        } else if mutual {
+                            NavigationLink { ChatView(peer: id) } label: { SocialPill(text: "Message") }
                         } else if !blocked {
                             Button {
                                 guard model.requireAccount() else { return }
@@ -251,8 +256,6 @@ struct PersonView: View {
                             }.padding(.horizontal, 12).padding(.vertical, 3).foregroundStyle(.white)
                                 .background(LinearGradient(colors: [.orange, pink, .purple], startPoint: .leading, endPoint: .trailing), in: Capsule())
                         }.accessibilityIdentifier("profile.wallet")
-                    } else if mutual {
-                        NavigationLink { ChatView(peer: id) } label: { SocialPill(text: "Message") }
                     }
                     SocialHeading(text: "Posts")
                     if works.isEmpty { SocialEmpty(message: "No posts yet.") }
@@ -424,6 +427,9 @@ private struct RelationshipList: View {
                             }.buttonStyle(.plain)
                             actions(person)
                         }.padding(12).background(.white, in: RoundedRectangle(cornerRadius: 14))
+                        .contextMenu {
+                            if kind == .blocked { Button("Unblock " + person.name) { model.confirmUnblock(person) } }
+                        }
                     }
                 }.padding(16)
             }.refreshable { do { try await model.refresh() } catch { model.alert(error.localizedDescription) } }
@@ -444,8 +450,8 @@ private struct RelationshipList: View {
         case .friends:
             NavigationLink { ChatView(peer: person.id) } label: { SocialPill(text: "Chat") }
         case .blocked:
-            Button { model.perform { try await model.unblock(person.id) } } label: {
-                AssetIcon("Unblock", size: 40).frame(minHeight: 44)
+            Button { model.confirmUnblock(person) } label: {
+                AssetIcon("Unblock", size: 40).frame(minWidth: 44, minHeight: 44)
             }.accessibilityLabel("Unblock " + person.name)
         case .requests:
             Menu {
@@ -465,11 +471,6 @@ private struct RelationshipList: View {
             }
         }
     }
-}
-
-private func chatPreview(_ message: ChatMessage) -> String {
-    if message.video != nil { return "Shared a post" }
-    return message.body.isEmpty ? "Shared a post" : message.body
 }
 
 private struct InboxWelcomeCard: View {
@@ -499,37 +500,28 @@ struct MessagesView: View {
     @EnvironmentObject private var model: KiliModel
     @State private var search = ""
     @State private var searching = false
+    @State private var showingFriends = false
     @State private var showingRequests = false
+    @State private var expandedPeer: UUID?
+    @State private var chatPeer: UUID?
     @State private var confirmedMark = false
-    @State private var hidden: [String: Double] = [:]
     @FocusState private var searchFocused: Bool
-    private var preferencesKey: String { "inbox.hidden." + (model.userID?.uuidString ?? "") }
     private var friends: [Person] { model.friends.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) } }
     private var hasRequests: Bool { model.requests.contains { $0.person == model.userID } }
-
-    private var threads: [ChatMessage] {
-        guard let me = model.userID else { return [] }
-        var newest: [UUID: ChatMessage] = [:]
-        for message in model.messages.sorted(by: { $0.created_at > $1.created_at }) where message.actor == me || message.person == me {
-            let peer = message.actor == me ? message.person : message.actor
-            guard newest[peer] == nil, message.created_at.timeIntervalSince1970 > hidden[peer.uuidString, default: 0],
-                  search.isEmpty || model.person(peer)?.name.localizedCaseInsensitiveContains(search) == true || chatPreview(message).localizedCaseInsensitiveContains(search)
-            else { continue }
-            newest[peer] = message
-        }
-        return newest.values.sorted { $0.created_at > $1.created_at }
-    }
 
     var body: some View {
         ZStack {
             Backdrop()
-            if let me = model.userID {
-                let recentThreads = threads
+            if model.userID != nil {
+                let recentThreads = model.inboxThreads(matching: search)
                 List {
                     VStack(alignment: .leading, spacing: 14) {
                         HStack {
                             BrandTitle()
                             Spacer()
+                            Button("Friends") { showingFriends = true }
+                                .font(.subheadline.weight(.semibold))
+                                .frame(minHeight: 44)
                             Button {
                                 searching.toggle()
                                 if !searching { search = "" }
@@ -559,7 +551,7 @@ struct MessagesView: View {
                             .listRowInsets(.init(top: 8, leading: 17, bottom: 12, trailing: 17))
                             .listRowSeparator(.hidden).listRowBackground(Color.clear)
                     } else {
-                        conversationRows(for: me, friends: friends, threads: recentThreads)
+                        conversationRows(friends: friends, threads: recentThreads)
                     }
                 }.listStyle(.plain).scrollContentBackground(.hidden).listRowSeparator(.hidden)
                     .refreshable { do { try await model.refresh() } catch { model.alert(error.localizedDescription) } }
@@ -570,28 +562,36 @@ struct MessagesView: View {
                     Button { _ = model.requireAccount() } label: { SocialPill(text: "Sign in") }
                 }
             }
-        }.task(id: model.userID) {
-            hidden = UserDefaults.standard.dictionary(forKey: preferencesKey) as? [String: Double] ?? [:]
         }
         .modifier(InboxUpdates())
+        .onChange(of: search) { expandedPeer = nil }
+        .onDisappear { expandedPeer = nil }
+        .navigationDestination(item: $chatPeer) { ChatView(peer: $0) }
+        .navigationDestination(isPresented: $showingFriends) {
+            if let owner = model.userID { RelationshipList(kind: .friends, owner: owner) }
+        }
         .navigationDestination(isPresented: $showingRequests) {
             if let owner = model.userID { RelationshipList(kind: .requests, owner: owner) }
         }
         .confirmationDialog("Mark all chats as read?", isPresented: $confirmedMark, titleVisibility: .visible) {
             Button("Mark all as read") {
-                let ids = Set(model.messages.filter { $0.person == model.userID && $0.read_at == nil }.map(\.actor))
-                model.perform { for id in ids { try await model.markRead(from: id) } }
+                let account = model.userID
+                let peers = model.inboxThreads().filter { $0.badgeCount > 0 }.map(\.id)
+                model.perform {
+                    for peer in peers {
+                        guard model.userID == account else { return }
+                        try await model.markRead(from: peer)
+                    }
+                }
             }
         }
     }
 
     @ViewBuilder
-    private func conversationRows(for me: UUID, friends: [Person], threads: [ChatMessage]) -> some View {
+    private func conversationRows(friends: [Person], threads: [InboxThread]) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                SocialHeading(text: "My friends")
-                NavigationLink { RelationshipList(kind: .friends, owner: me) } label: { Text("View all  ›").font(.caption) }
-            }
+            SocialHeading(text: "My friends")
+                .accessibilityAddTraits(.isHeader)
             if friends.isEmpty { SocialEmpty(message: search.isEmpty ? "Follow each other to become friends." : "No matching friends.") }
             else {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -607,41 +607,179 @@ struct MessagesView: View {
                     }.padding(2)
                 }
             }
-            HStack {
-                SocialHeading(text: "Recent chats")
-                Button { confirmedMark = true } label: { AssetIcon("Brush", size: 22).frame(width: 44, height: 44) }
-                    .accessibilityLabel("Mark all chats as read")
-            }
+        }
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+        .listRowInsets(.init(top: 0, leading: 17, bottom: 7, trailing: 17))
+        HStack {
+            SocialHeading(text: "Recent chats")
+            Button { confirmedMark = true } label: { AssetIcon("Brush", size: 22).frame(width: 44, height: 44) }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Mark all chats as read")
         }.listRowBackground(Color.clear).listRowInsets(.init(top: 0, leading: 17, bottom: 0, trailing: 17))
         if threads.isEmpty {
             SocialEmpty(message: search.isEmpty ? "Your conversations appear here." : "No matching chats.")
                 .listRowBackground(Color.clear)
         }
-        ForEach(threads, id: \.id) { latest in
-            let peer = latest.actor == me ? latest.person : latest.actor
-            let person = model.person(peer)
-            let count = model.messages.filter { $0.actor == peer && $0.person == me && $0.read_at == nil }.count
-            NavigationLink { ChatView(peer: peer) } label: {
-                HStack(spacing: 12) {
-                    PersonAvatar(person: person, size: 48)
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(person?.name ?? "Member").font(.headline)
-                        Text(chatPreview(latest)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        ForEach(threads) { thread in
+            RecentChatRow(thread: thread, expandedPeer: $expandedPeer) { chatPeer = thread.id }
+                .listRowBackground(Color.clear)
+                .listRowInsets(.init(top: 4, leading: 17, bottom: 4, trailing: 8))
+        }
+    }
+}
+
+private struct RecentChatRow: View {
+    let thread: InboxThread
+    @Binding var expandedPeer: UUID?
+    let openChat: () -> Void
+
+    @EnvironmentObject private var model: KiliModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private enum Panel: Hashable { case conversation, actions }
+    @State private var panel: Panel? = .conversation
+    @ScaledMetric(relativeTo: .subheadline) private var preferredActionsWidth: CGFloat = 248
+    private var isExpanded: Bool { expandedPeer == thread.id }
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    conversation
+                    Button {
+                        setExpanded(!isExpanded)
+                    } label: {
+                        Image(systemName: isExpanded ? "chevron.left" : "chevron.right")
+                            .font(.body.weight(.semibold)).foregroundStyle(.tertiary)
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
                     }
-                    Spacer()
-                    VStack(alignment: .trailing, spacing: 5) {
-                        Text(latest.created_at, style: .time).font(.caption2).foregroundStyle(.secondary)
-                        if count > 0 { Text("\(count)").font(.caption2.bold()).padding(4).foregroundStyle(.white).background(.red, in: Capsule()) }
+                    .accessibilityLabel(isExpanded ? "Hide conversation actions" : "Show conversation actions")
+                    .accessibilityIdentifier("conversationActions." + thread.id.wire)
+                }
+                .containerRelativeFrame(.horizontal)
+                .id(Panel.conversation)
+
+                actions
+                    .containerRelativeFrame(.horizontal) { width, _ in min(preferredActionsWidth, max(0, width - 44)) }
+                    .id(Panel.actions)
+            }
+            .scrollTargetLayout()
+        }
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .scrollTargetBehavior(.viewAligned)
+        .scrollPosition(id: $panel, anchor: .trailing)
+        .buttonStyle(.plain)
+        .onChange(of: panel) { _, current in
+            if current == .actions { expandedPeer = thread.id }
+            else if current == .conversation && isExpanded { expandedPeer = nil }
+        }
+        .onChange(of: isExpanded) { _, expanded in
+            let target: Panel = expanded ? .actions : .conversation
+            if panel != target {
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { panel = target }
+            }
+        }
+    }
+
+    private var conversation: some View {
+        let person = model.person(thread.id)
+        let latest = thread.previewMessage
+        let count = thread.unreadCount
+        return Button {
+            expandedPeer = nil
+            openChat()
+        } label: {
+            HStack(spacing: 12) {
+                PersonAvatar(person: person, size: 48)
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 5) {
+                        Text(person?.name ?? "Member").font(.headline).lineLimit(1)
+                        if thread.pinned { Image(systemName: "pin.fill").font(.caption).foregroundStyle(.secondary).accessibilityLabel("Pinned") }
                     }
-                }.padding(12).background(.white, in: RoundedRectangle(cornerRadius: 14))
-            }.listRowBackground(Color.clear)
-                .listRowInsets(.init(top: 4, leading: 17, bottom: 4, trailing: 17))
-                .swipeActions {
-                    Button("Remove from my inbox", role: .destructive) {
-                        hidden[peer.uuidString] = latest.created_at.timeIntervalSince1970
-                        UserDefaults.standard.set(hidden, forKey: preferencesKey)
+                    Text(latest.preview).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer()
+                VStack(alignment: .trailing, spacing: 5) {
+                    Text(latest.created_at, style: .time).font(.caption2).foregroundStyle(.secondary)
+                    if count > 0 {
+                        Text("\(count)").font(.caption2.bold()).padding(4).foregroundStyle(.white).background(.red, in: Capsule())
+                    } else if thread.markedUnread {
+                        Circle().fill(.red).frame(width: 9, height: 9).accessibilityLabel("Unread")
                     }
                 }
+            }.padding(12).background(.white, in: RoundedRectangle(cornerRadius: 14))
+                .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("conversation." + thread.id.wire)
+    }
+
+    @ViewBuilder
+    private var actions: some View {
+        if #available(iOS 26, *) {
+            GlassEffectContainer(spacing: 0) { actionButtons }
+        } else {
+            actionButtons
+        }
+    }
+
+    private var actionButtons: some View {
+        HStack(spacing: 6) {
+            action(thread.pinned ? "Unpin" : "Pin", ink: Color(red: 0.45, green: 0.26, blue: 0.12)) {
+                model.setPinned(!thread.pinned, for: thread.id)
+            }
+            action(thread.badgeCount > 0 ? "Read" : "Unread", ink: Color(red: 0.17, green: 0.31, blue: 0.56)) {
+                if thread.badgeCount > 0 { model.perform { try await model.markRead(from: thread.id) } }
+                else { model.markUnread(from: thread.id) }
+            }
+            action("Delete", ink: Color(red: 0.61, green: 0.15, blue: 0.27)) { model.deleteFromInbox(thread) }
+        }
+        .padding(.horizontal, 2)
+        .padding(.vertical, 3)
+    }
+
+    @ViewBuilder
+    private func action(_ title: String, ink: Color, perform: @escaping () -> Void) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 15, style: .continuous)
+        let label = Text(title)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(ink)
+            .lineLimit(1)
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+            .padding(4)
+            .frame(minWidth: 0, maxWidth: .infinity, minHeight: 44, maxHeight: .infinity)
+            .contentShape(shape)
+        let control = Group {
+            if isExpanded {
+                Button {
+                    setExpanded(false)
+                    perform()
+                } label: { label }
+                .accessibilityShowsLargeContentViewer { Text(title) }
+            } else {
+                label.accessibilityHidden(true)
+            }
+        }
+        .background {
+            shape.fill(LinearGradient(colors: [.white.opacity(0.43), .clear, ink.opacity(0.10)],
+                                      startPoint: .topLeading, endPoint: .bottomTrailing))
+        }
+        if #available(iOS 26, *) {
+            control.glassEffect(.regular.tint(ink.opacity(0.10)).interactive(isExpanded), in: shape)
+        } else {
+            control.background(.thinMaterial, in: shape)
+                .overlay {
+                    shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.95), ink.opacity(0.20)],
+                                                      startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 0.8)
+                        .allowsHitTesting(false)
+                }
+        }
+    }
+
+    private func setExpanded(_ expanded: Bool) {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+            if expanded { expandedPeer = thread.id }
+            else if isExpanded { expandedPeer = nil }
         }
     }
 }
@@ -705,32 +843,41 @@ struct ChatView: View {
             }
         }.safeAreaInset(edge: .bottom) {
             HStack(spacing: 8) {
-                Button {
-                    guard mutual else { model.alert("Follow each other to start a video call."); return }
-                    CallRouter.shared.start(peer: peer, model: model)
-                } label: { AssetIcon("VideoCall", size: 44) }.accessibilityLabel("Start video call")
-                HStack(spacing: 8) {
-                    AssetIcon("Paper", size: 21).accessibilityHidden(true)
-                    TextField("Say something…", text: $input, axis: .vertical).lineLimit(1...4)
-                    Button(action: send) { AssetIcon("SendArrow", size: 36).frame(minWidth: 44, minHeight: 44) }
-                        .disabled(sending).accessibilityLabel("Send message")
-                }.padding(.leading, 10).padding(.trailing, 2).background(.thinMaterial, in: Capsule())
-            }.padding(.horizontal, 12).padding(.vertical, 6)
+                AssetIcon("Paper", size: 21).accessibilityHidden(true)
+                TextField("Say something…", text: $input, axis: .vertical).lineLimit(1...4)
+                Button(action: send) { AssetIcon("SendArrow", size: 36).frame(minWidth: 44, minHeight: 44) }
+                    .disabled(sending).accessibilityLabel("Send message")
+            }
+            .padding(.leading, 10).padding(.trailing, 2).background(.thinMaterial, in: Capsule())
+            .padding(.horizontal, 12).padding(.vertical, 6)
         }
         .navigationTitle(model.person(peer)?.name ?? "Conversation").navigationBarTitleDisplayMode(.inline)
         .onChange(of: input) { _, _ in draftID = UUID() }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    NavigationLink("View profile") { PersonView(id: peer) }
-                    Button("Report profile") { reportProfile = true }
-                    Button("Block", role: .destructive) { block = true }
-                } label: { AssetIcon("More", size: 24) }.accessibilityLabel("Conversation actions")
+                HStack(spacing: 0) {
+                    callButton(.voice)
+                    callButton(.video)
+                    Menu {
+                        NavigationLink("View profile") { PersonView(id: peer) }
+                        Button("Report profile") { reportProfile = true }
+                        Button("Block", role: .destructive) { block = true }
+                    } label: {
+                        AssetIcon("More", size: 24)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
+                    .frame(width: 44, height: 44)
+                    .accessibilityLabel("Conversation actions")
+                }
+                .buttonStyle(.plain)
+                .fixedSize()
             }
         }
         .modifier(InboxUpdates())
         .task(id: rows.last(where: { $0.actor == peer && $0.read_at == nil })?.id) {
-            guard rows.contains(where: { $0.actor == peer && $0.read_at == nil }) else { return }
             do { try await model.markRead(from: peer) }
             catch { if !Task.isCancelled { model.alert(error.localizedDescription) } }
         }
@@ -751,6 +898,21 @@ struct ChatView: View {
                 } }
             }
         }
+    }
+
+    private func callButton(_ mode: CallMode) -> some View {
+        let isVideo = mode == .video
+        return Button {
+            CallRouter.shared.start(peer: peer, mode: mode, model: model)
+        } label: {
+            Image(systemName: isVideo ? "video.fill" : "phone.fill")
+                .resizable().scaledToFit()
+                .frame(width: 20, height: 20)
+                .foregroundStyle(KiliStyle.violet)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(isVideo ? "Video call" : "Voice call")
     }
 
     private func send() {
